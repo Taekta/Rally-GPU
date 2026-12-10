@@ -95,3 +95,45 @@ body.sheet-open #stick { display: none !important; }
   #grassEd { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 54vh; border-radius: var(--r-panel) var(--r-panel) 0 0; padding: 8px 10px max(14px, env(safe-area-inset-bottom)); }
   #settings::before { content: ""; display: block; width: 40px; height: 4px; border-radius: 2px; background: var(--line); margin: 2px auto 8px; }
 }
+
+/* ---------- rally mode ---------- */
+#rallyHud, #rallyPads { display: none; }
+body.driving #rallyHud { display: block; }
+body.driving.touch #rallyPads { display: flex; }
+body.driving #modeBtn, body.driving #stick { display: none; }
+body.driving #stats { display: none; }
+.rh-top { position: fixed; left: max(10px, env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top)); display: flex; gap: 8px; pointer-events: none; }
+.rh-box, .rh-speed { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-panel); padding: 8px 12px; box-shadow: 0 4px 18px rgba(30,30,35,.14); font-variant-numeric: tabular-nums; }
+.rh-box { min-width: 120px; font-size: 22px; font-weight: 700; line-height: 1.15; }
+.rh-lbl { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.rh-sub { font-size: 12px; font-weight: 500; color: var(--muted); }
+.rh-speed { position: fixed; right: max(10px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); font-size: 40px; font-weight: 800; line-height: 1; text-align: right; pointer-events: none; min-width: 150px; }
+.rh-speed small { font-size: 14px; font-weight: 600; margin-left: 4px; color: var(--muted); }
+.rh-speed .rh-sub { margin-top: 4px; white-space: nowrap; }
+.rh-btns { position: fixed; right: max(10px, env(safe-area-inset-right)); top: calc(max(10px, env(safe-area-inset-top)) + 54px); display: flex; gap: 8px; }
+#rhMsg { position: fixed; left: 50%; top: 22%; transform: translateX(-50%); background: var(--accent); color: var(--on-accent); border-radius: var(--r-panel); padding: 10px 18px; font-size: 18px; font-weight: 700; opacity: 0; transition: opacity .25s; pointer-events: none; white-space: nowrap; }
+#rhMsg.on { opacity: .92; }
+#rhCount { position: fixed; left: 50%; top: 38%; transform: translate(-50%, -50%); font-size: 96px; font-weight: 800; color: #fff; text-shadow: 0 4px 24px rgba(0,0,0,.45); opacity: 0; pointer-events: none; }
+#rhCount.on { opacity: 1; }
+#rallyPads { position: fixed; left: 0; right: 0; bottom: max(10px, env(safe-area-inset-bottom)); justify-content: space-between; padding: 0 max(10px, env(safe-area-inset-left)); pointer-events: none; }
+#rallyPads > div { display: flex; gap: 10px; pointer-events: auto; }
+#rallyPads .rp-r { margin-right: 170px; align-items: flex-end; }
+#rallyPads button { width: 76px; height: 76px; border-radius: 38px; border: 1px solid var(--line); background: rgba(207,208,208,.72); font-size: 16px; font-weight: 700; touch-action: none; }
+#rallyPads button[data-k="g"] { height: 104px; }
+#rallyPads button.on { background: var(--accent); color: var(--on-accent); }
+#garage { position: fixed; right: max(10px, env(safe-area-inset-right)); top: calc(max(10px, env(safe-area-inset-top)) + 54px); width: 360px; max-height: calc(100vh - 80px); overflow-y: auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-panel); padding: 8px; box-shadow: 0 8px 28px rgba(30,30,35,.18); display: none; z-index: 12; }
+#garage.open { display: block; }
+#garage .chips { grid-template-columns: repeat(2, 1fr); }
+#garage .chips button { white-space: normal; line-height: 1.2; }
+@media (max-width: 600px) {
+  #stats { top: calc(max(10px, env(safe-area-inset-top)) + 54px); max-width: calc(100vw - 20px); }
+  .rh-top { flex-direction: column; gap: 6px; }
+  .rh-box { min-width: 96px; font-size: 17px; padding: 6px 9px; }
+  #rallyPads > div { gap: 8px; }
+  #rallyPads button { width: 62px; height: 62px; border-radius: 31px; font-size: 14px; }
+  #rallyPads button[data-k="g"] { height: 88px; }
+  .rh-speed { font-size: 30px; min-width: 120px; bottom: auto; top: calc(max(10px, env(safe-area-inset-top)) + 108px); }
+  #rallyPads .rp-r { margin-right: 0; }
+  #garage { left: 8px; right: 8px; width: auto; }
+}

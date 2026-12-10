@@ -19,7 +19,7 @@ export function createPlayer(camera, dom, ui) {
 
   // free camera
   const fly = { pos: new THREE.Vector3(), yaw: 0, pitch: 0, dolly: 0 };
-  let mode = 'walk';
+  let mode = 'walk', enabled = true;   // enabled = false while the rally mode drives the camera
   const keys = new Set(), stick = { x: 0, y: 0 };
   const tmp = new THREE.Vector3();
   const floor = (x, z) => Math.max(heightJ(x, z), 0) + FLY_CLEAR;
@@ -39,6 +39,7 @@ export function createPlayer(camera, dom, ui) {
   }
 
   addEventListener('keydown', (e) => {
+    if (!enabled) return;
     if (e.target.closest && e.target.closest('input, textarea')) return;
     keys.add(e.code);
     if (e.code === 'KeyF') mode === 'walk' ? takeOff() : setMode('walk');
@@ -46,11 +47,12 @@ export function createPlayer(camera, dom, ui) {
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', () => keys.clear());
-  ui.modeBtn.addEventListener('click', () => (mode === 'walk' ? takeOff() : setMode('walk')));
+  ui.modeBtn.addEventListener('click', () => { if (enabled) mode === 'walk' ? takeOff() : setMode('walk'); });
 
   // wheel: zoom in / out in the air; while walking, scrolling out takes off
   dom.addEventListener('wheel', (e) => {
     e.preventDefault();
+    if (!enabled) return;
     if (mode === 'walk') { if (e.deltaY > 0) takeOff(); return; }
     zoomBy(-Math.sign(e.deltaY));
   }, { passive: false });
@@ -65,7 +67,7 @@ export function createPlayer(camera, dom, ui) {
     if (pts.size === 2) pinch = spread();
   });
   dom.addEventListener('pointermove', (e) => {
-    const p = pts.get(e.pointerId); if (!p) return;
+    const p = pts.get(e.pointerId); if (!p || !enabled) return;
     const dx = e.clientX - p.x, dy = e.clientY - p.y;
     p.x = e.clientX; p.y = e.clientY;
     if (pts.size >= 2 && pinch) {
@@ -150,6 +152,8 @@ export function createPlayer(camera, dom, ui) {
   return {
     update,
     get mode() { return mode; },
+    get enabled() { return enabled; },
+    set enabled(v) { enabled = v; if (!v) keys.clear(); },
     get aboveGround() { return camera.position.y - heightJ(camera.position.x, camera.position.z); },
     // for tests and the speed test: put the free camera at x, y, z looking newYaw / newPitch, or the walker at a spot
     place(x, z, y, newYaw, newPitch, newMode) {

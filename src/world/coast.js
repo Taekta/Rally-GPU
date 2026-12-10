@@ -6,6 +6,7 @@
 import * as THREE from 'three/webgpu';
 import { vec2, vec3, smoothstep, mix, time, uniform } from 'three/tsl';
 import { noiseJ, fbmJ, ss, fbmT } from '../noise.js';
+import { buildStage } from './stage.js';
 
 export const HALF = 512, CELL = 2, GN = 513;
 export const CLIFF_DETAIL = { minX: -512, minZ: -512, maxX: -128, maxZ: -256, step: 1 };
@@ -60,6 +61,27 @@ const CREEK = [[-230, 304], [-118, 292], [-62, 264], [-24, 230], [4, 198]];
 const LAGOON = [8, 190, 58, 40];
 const ISLET = [-178, 112];
 export const HILL = [330, 140];
+// Rally terrain (2026-12-10): a dry sandy riverbed winding down to the bay, a white salt pan in the north-east,
+// and a granite boulder kopje in the south-east.
+export const WADI = [[530, -340], [468, -205], [425, -112], [345, -50], [250, -28], [150, 14], [62, 40], [-12, 42]];
+export const PAN = [362, -338, 96, 70];
+export const PAN_H = 10.6;
+export const KOPJE = [268, 352];
+export function creekDist(x, z) {
+  let dc = 1e9;
+  for (let i = 0; i < CREEK.length - 1; i++) dc = Math.min(dc, segDist(x, z, CREEK[i][0], CREEK[i][1], CREEK[i + 1][0], CREEK[i + 1][1]));
+  return dc;
+}
+function wadiDist(x, z) {
+  let dw = 1e9, along = 0, run = 0;
+  for (let i = 0; i < WADI.length - 1; i++) {
+    const [ax, az] = WADI[i], [bx, bz] = WADI[i + 1], d = segDist(x, z, ax, az, bx, bz), l = Math.hypot(bx - ax, bz - az);
+    if (d < dw) { dw = d; along = run + segDist.t * l; }
+    run += l;
+  }
+  wadiDist.along = along / run;
+  return dw;
+}
 
 // metres inland of the rough waterline (+ = land)
 function coastD(x, z) {
@@ -76,9 +98,9 @@ function rockRamp(d, start, run) {
   return (t - lip / 2) / (1 - lip);
 }
 
-const out = { h: 0, d: 0, fresh: 0, rock: 0 };
+const out = { h: 0, d: 0, fresh: 0, rock: 0, wadi: 0, pan: 0, lat: 1e3 };
 // everything about a spot: height, distance inland, how near the lagoon (fresh), how rocky
-export function landJ(x, z) {
+function baseLandJ(x, z) {
   const d = coastD(x, z);
   let h;
   if (d < 0) {
@@ -94,7 +116,29 @@ export function landJ(x, z) {
     const hr = Math.hypot(x - HILL[0], z - HILL[1]) + (noiseJ(x / 40, z / 40) - 0.5) * 30;
     h += 13 * Math.exp(-((hr / 105) ** 2));                                                   // lookout hill
   }
-  let rock = 0;
+  let rock = 0, wadi = 0, pan = 0;
+  if (d > 0) {
+    // salt pan: a level white floor sunk a little into the plain, with a soft rim
+    const q = Math.hypot((x - PAN[0]) / PAN[2], (z - PAN[1]) / PAN[3]) + (noiseJ(x / 38 + 6, z / 38 - 2) - 0.5) * 0.28;
+    pan = ss(1.0, 0.86, q);
+    h = h + (PAN_H + (noiseJ(x / 60, z / 60) - 0.5) * 0.12 - h) * ss(1.12, 0.9, q);
+    // kopje: a low granite dome; the boulders on it are placed by trees.js
+    const kr = Math.hypot(x - KOPJE[0], z - KOPJE[1]) + (noiseJ(x / 14 + 3, z / 14) - 0.5) * 16;
+    const dome = Math.exp(-((kr / 44) ** 2));
+    h += 6.5 * dome + dome * (noiseJ(x / 6 + 1, z / 6 + 2) - 0.5) * 1.6;
+    rock = Math.max(rock, ss(0.35, 0.75, dome) * 0.7);
+    // wadi: a dry sandy riverbed 20-26 m wide, 2.4 m below the plain, with gravel bars; shallower towards both ends
+    let dw = wadiDist(x, z);
+    if (dw < 40) {
+      const t = wadiDist.along, width = 10 + 3 * noiseJ(x / 50, z / 50) + 3 * t;
+      dw += (noiseJ(x / 17 + 8, z / 17 - 3) - 0.5) * 6;
+      const depth = 2.4 * ss(0.0, 0.08, t) * ss(1.0, 0.86, t);
+      const floor = Math.max(0.45, h - depth) + (noiseJ(x / 9 + 5, z / 23) - 0.5) * 0.25;
+      const k = ss(width + 7, width, dw);
+      h = h + (Math.min(h, floor) - h) * k;
+      wadi = ss(width + 2.5, width - 1.5, dw);
+    }
+  }
   // Each shelf widens and changes elevation independently along the escarpment.
   if (x < -114 && x > -488 && z < -250 && z > -450) {
     const warp = (noiseJ(x / 11 + 8, z / 14 + 4) - 0.5) * 4.6;
@@ -153,8 +197,7 @@ export function landJ(x, z) {
   // creek and lagoon: sheltered water behind the dunes, at sea level
   let fresh = 0;
   {
-    let dc = 1e9;
-    for (let i = 0; i < CREEK.length - 1; i++) dc = Math.min(dc, segDist(x, z, CREEK[i][0], CREEK[i][1], CREEK[i + 1][0], CREEK[i + 1][1]));
+    let dc = creekDist(x, z);
     if (dc < 160) {
       dc += (noiseJ(x / 21 + 8, z / 21) - 0.5) * 9;
       h = h + (Math.min(h, -0.85) - h) * ss(17, 4, dc);
@@ -163,16 +206,31 @@ export function landJ(x, z) {
       fresh = Math.max(ss(60, 12, dc), ss(2.3, 1.1, q)) * ss(-5, 25, d);
     }
   }
-  out.h = h; out.d = d; out.fresh = fresh; out.rock = rock;
+  out.h = h; out.d = d; out.fresh = fresh; out.rock = rock; out.wadi = wadi; out.pan = pan; out.lat = 1e3;
   return out;
 }
+// the rally stage, laid over the land above; landJ is the land with the road cut in
+export const STAGE = buildStage(baseLandJ, creekDist);
+export function landJ(x, z) {
+  const o = baseLandJ(x, z);
+  const t = STAGE.trackAt(x, z);
+  if (t.i >= 0) {
+    o.lat = t.dist;
+    o.h = STAGE.carve(o.h, x, z);
+    const off = ss(STAGE_CLEAR, STAGE_CLEAR - 4, t.dist);
+    o.rock *= 1 - off;
+  }
+  return o;
+}
+const STAGE_CLEAR = 9;
 
 // ---------- the 2 m grid ----------
 const N2 = GN * GN;
 export const Hg = new Float32Array(N2), Dg = new Float32Array(N2), Fg = new Float32Array(N2), Rg = new Float32Array(N2);
+export const Tg = new Float32Array(N2), Wg = new Float32Array(N2), Pg = new Float32Array(N2);   // road distance, wadi, salt pan
 for (let j = 0, k = 0; j < GN; j++) for (let i = 0; i < GN; i++, k++) {
   const o = landJ(-HALF + i * CELL, -HALF + j * CELL);
-  Hg[k] = o.h; Dg[k] = o.d; Fg[k] = o.fresh; Rg[k] = o.rock;
+  Hg[k] = o.h; Dg[k] = o.d; Fg[k] = o.fresh; Rg[k] = o.rock; Tg[k] = Math.min(o.lat, 60); Wg[k] = o.wadi; Pg[k] = o.pan;
 }
 // distance to the waterline: + in the water (metres to land), - on land (metres to water)
 export const SDg = (() => {

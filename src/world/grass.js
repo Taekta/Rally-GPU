@@ -8,6 +8,7 @@ import {
   instancedBufferAttribute, positionLocal, uv, frontFacing, positionGeometry,
 } from 'three/tsl';
 import { noiseJ, ss } from '../noise.js';
+import { HW } from './stage.js';
 import { HALF, SDg, cloudShadowT, heightJ, landJ, sampleGroundGrid, slopeJ } from './coast.js';
 import { HAZE } from './sky.js';
 
@@ -35,6 +36,8 @@ function grassCoverJ(wx, wz) {
   const ez = wx * 0.6 + wz * 0.8 + (noiseJ(wx / 19 - 7.0, wz / 19 + 50.0) - 0.5) * 30.0;
   const earth = ss(0.60, 0.635, noiseJ(ex / 46 + 11.0, ez / 46 + 11.0) * 0.75 + noiseJ(wx / 9 + 2.0, wz / 9 + 2.0) * 0.25);
   cover *= 1 - earth * 0.88;
+  // the rally road, the salt pan and the riverbed floor stay bare
+  cover *= ss(HW + 0.8, HW + 3.2, info.lat) * (1 - info.pan) * (1 - info.wadi * 0.85);
   return [h, cover, info.fresh];
 }
 
