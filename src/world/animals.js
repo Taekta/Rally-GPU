@@ -10,6 +10,7 @@ import { KINDS, measureAnimal, cloneAnimal, walkRate } from './animal-model.js';
 import { heightJ, landJ, slopeJ, sunTint } from './coast.js';
 
 const DIR = './models/animals/';
+const RUN_CLIP = { zebra: 'Run', elephant_b: 'TRS|run', giraffe_motions: 'loopRun', rhino_rebuilt: 'running' };
 // Coat colours from Gemini Terrain's savanna-animal-paint.js (one = one colour times the texture's light and dark,
 // two = dark / light picked from the texture by brightness at 'split'; none = the texture's own colours).
 const COAT = {
@@ -100,7 +101,9 @@ export function createAnimals(scene, sunDir, { phone = false } = {}) {
       o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material);
       o.castShadow = true; o.frustumCulled = false;
     });
-    return (models[kind] = measureAnimal(gltf, kind));
+    const measured = measureAnimal(gltf, kind);
+    measured.clips.run = THREE.AnimationClip.findByName(gltf.animations, RUN_CLIP[asset]);
+    return (models[kind] = measured);
   }
 
   function spot(ok, cx, cz, r, tries = 60) {
@@ -117,10 +120,11 @@ export function createAnimals(scene, sunDir, { phone = false } = {}) {
     const act = (c) => (c ? mixer.clipAction(c) : null);
     const a = {
       kind, m, body, mixer, home, ok, patch: ok === lagoonOk,
-      walk: act(m.clips.walk), idle: act(m.clips.idle || m.restClip), eat: act(m.clips.eat),
+      walk: act(m.clips.walk), run: act(m.clips.run), idle: act(m.clips.idle || m.restClip), eat: act(m.clips.eat),
       state: 'stand', timer: 2 + R() * 10, target: null, yaw: R() * Math.PI * 2, cur: null,
       speed: KINDS[kind].speed, rate: walkRate(m, kind), calm: KINDS[kind].calm || 1,
     };
+    a.id = animals.length; a.rad = Math.max(0.45, Math.min(2.2, m.height * 0.45)); a.acc = 0; a.calmT = 0;
     if (m.restClip && a.idle) a.idle.time = m.restTime;
     // Tiny loose parts (eyes, claws: each its own draw) are only drawn close up: flamingo 3 draws -> 1, ostrich 11 -> 2.
     a.small = [];
@@ -139,7 +143,7 @@ export function createAnimals(scene, sunDir, { phone = false } = {}) {
     if (!action || a.cur === action) return;
     action.reset().play();
     action.timeScale = action === a.walk ? a.rate : (a.m.restClip && action === a.idle ? 0 : a.calm);
-    if (a.cur) a.cur.crossFadeTo(action, 0.4, false);
+    if (a.cur) a.cur.crossFadeTo(action, 0.3, false);
     a.cur = action;
   }
 
@@ -234,13 +238,99 @@ export function createAnimals(scene, sunDir, { phone = false } = {}) {
     return true;
   }
 
+  // ---- keeping clear (owner 2026-12-10 "add collision avoidance for animals") ----
+  // Animals run out of a car's way, and a moving animal never walks through another one.
+  const RUN = 3.4, RUN_LEGS = 2.4;   // running = this many times the walking speed; the legs play at most this much faster
+  const runSpeed = (a) => Math.max(3.5, Math.min(6.5, a.speed * RUN)) * (a.patch ? 0.5 : 1);   // m/s; wading birds are slower
+  const wrap = (r) => { r = (r + Math.PI) % (Math.PI * 2); return (r < 0 ? r + Math.PI * 2 : r) - Math.PI; };
+  const safeFleeSpot = (a, x, z, h) => h >= (a.patch ? -0.45 : 0.4)
+    && Math.abs(x) <= 500 && Math.abs(z) <= 500 && slopeJ(x, z) <= 0.5;
+
+  // Resolve contact against the car body, sweeping from the previous frame so a fast car cannot skip over an animal.
+  function pushFromCar(a, c, dt) {
+    const speed = Math.hypot(c.vx, c.vz);
+    if (speed < 0.75 || !c.size) return null;
+    const p = a.body.position, dx = p.x - c.x, dz = p.z - c.z;
+    if (Math.abs(p.y - c.y) > 2 || Math.hypot(dx, dz) > c.size.z + a.rad + speed * dt) return null;
+    const sn = Math.sin(c.h), cs = Math.cos(c.h);
+    const halfW = c.size.x * 0.5, halfL = c.size.z * 0.5;
+    const lateral = dx * cs - dz * sn, along = dx * sn + dz * cs;
+    const lateralStep = (c.vx * cs - c.vz * sn) * dt, alongStep = (c.vx * sn + c.vz * cs) * dt;
+    const edgeX = Math.max(-halfW, Math.min(halfW, lateral)), edgeZ = Math.max(-halfL, Math.min(halfL, along));
+    const rewind = Math.max(0, Math.min(1, ((edgeX - lateral) * lateralStep + (edgeZ - along) * alongStep)
+      / Math.max(1e-8, lateralStep ** 2 + alongStep ** 2)));
+    const x = lateral + lateralStep * rewind, z = along + alongStep * rewind;
+    const gapX = Math.max(0, Math.abs(x) - halfW), gapZ = Math.max(0, Math.abs(z) - halfL);
+    if (gapX * gapX + gapZ * gapZ >= a.rad * a.rad) return null;
+    const side = Math.sign(x) || (a.id % 2 ? 1 : -1);
+    for (const dir of [side, -side]) {
+      const push = (halfW + a.rad + 0.12) * dir - lateral;
+      const nx = p.x + cs * push, nz = p.z - sn * push, h = heightJ(nx, nz);
+      if (safeFleeSpot(a, nx, nz, h) && !animals.some(o => o !== a && Math.hypot(nx - o.body.position.x, nz - o.body.position.z) < a.rad + o.rad)) {
+        p.set(nx, h, nz);
+        return Math.atan2(cs * dir, -sn * dir);
+      }
+    }
+    return null;
+  }
+
+  // The direction to run in to get clear of the nearest dangerous car, or null.
+  function danger(a, cars, dt) {
+    let best = null, bestD = 1e9;
+    const p = a.body.position;
+    for (const c of cars) {
+      const pushed = pushFromCar(a, c, dt);
+      if (pushed !== null) return pushed;
+      const px = p.x - c.x, pz = p.z - c.z, dist = Math.hypot(px, pz);
+      if (dist > 75 || dist >= bestD) continue;
+      const sp = Math.hypot(c.vx, c.vz);
+      let hit = dist < 9 + a.rad, sx = px, sz = pz;
+      if (sp > 2) {   // standing in the car's path: step sideways out of it, not straight ahead of it
+        const ux = c.vx / sp, uz = c.vz / sp, along = px * ux + pz * uz, side = px * uz - pz * ux;
+        if (along > -2 && along < 10 + sp * 1.8 && Math.abs(side) < 4.5 + a.rad) {
+          hit = true; const sg = side >= 0 ? 1 : -1, n = Math.max(dist, 0.01);
+          sx = px / n * 0.35 + uz * sg; sz = pz / n * 0.35 - ux * sg;
+        }
+      }
+      if (hit) { bestD = dist; best = Math.atan2(sx, sz); }
+    }
+    return best;
+  }
+  // one step towards a heading; stops short of other animals, and when running never goes into the sea or up a cliff
+  function stepTo(a, want, speed, turnRate, dt, running) {
+    const b = a.body, turn = wrap(want - a.yaw);
+    a.yaw = wrap(a.yaw + Math.max(-1, Math.min(1, turn)) * Math.min(1, dt * turnRate));
+    const go = speed * dt * Math.max(0.15, Math.cos(turn));
+    let nx = b.position.x + Math.sin(a.yaw) * go, nz = b.position.z + Math.cos(a.yaw) * go;
+    for (const o of animals) {
+      if (o === a) continue;
+      const ox = nx - o.body.position.x, oz = nz - o.body.position.z, r = a.rad + o.rad, d2 = ox * ox + oz * oz;
+      if (d2 >= r * r || d2 < 1e-6) continue;
+      const d = Math.sqrt(d2), push = Math.min(r - d, go * 1.5 + 0.02);
+      nx += ox / d * push; nz += oz / d * push;
+    }
+    if (running) {
+      const h = heightJ(nx, nz);
+      if (!safeFleeSpot(a, nx, nz, h)) { a.yaw = wrap(a.yaw + dt * 3); b.rotation.y = a.yaw; return; }
+    }
+    b.position.set(nx, heightJ(nx, nz), nz);
+    b.rotation.y = a.yaw;
+  }
+
+  // ---- detail by distance (owner 2026-12-10 "add LOD") ----
+  // Near: full detail, moves every frame. Middle: small parts hidden, moves every 2nd frame. Far: every 4th frame.
+  // Past MOVE_R the body is frozen, past SEE_R it is hidden. Shadows stop at SHADOW_R. Phones use shorter distances.
+  const LOD_NEAR = phone ? 28 : 45, LOD_MID = phone ? 70 : 110;
+  let frameNo = 0;
+
   const tmp = new THREE.Vector3(), viewM = new THREE.Matrix4(), frustum = new THREE.Frustum(), planes = frustum.planes;
   const VIEW_PAD = 9, SHADOW_R = 110, KEEP_R = 45, DETAIL_R = 25;   // metres: slack round the screen edge (covers the shadow too), and how far shadows reach
   return {
     get count() { return animals.length; },
     list: animals,
     get ready() { return ready; },
-    update(camera, on, dt) {
+    update(camera, on, dt, cars = null) {
+      frameNo++;
       camera.updateMatrixWorld();
       frustum.setFromProjectionMatrix(viewM.copy(camera.matrixWorld).invert().premultiply(camera.projectionMatrix), camera.coordinateSystem);
       let flat = false;
@@ -259,31 +349,44 @@ export function createAnimals(scene, sunDir, { phone = false } = {}) {
         if (a.shade !== shade) { a.shade = shade; b.traverse((o) => { if (o.isMesh) o.castShadow = shade; }); }
         // herd life: stand (idle or graze) for a while, then walk to a nearby spot of the herd's ground
         a.timer -= dt;
+        const away = cars ? danger(a, cars, dt) : null;
+        const fleeAction = a.run || a.walk;
+        if (away !== null) {
+          a.calmT = 1.5;
+          a.state = 'flee';
+          play(a, fleeAction);
+          if (fleeAction) fleeAction.timeScale = a.run ? 1 : a.rate * RUN_LEGS;
+          stepTo(a, away, runSpeed(a), 5, dt, true);
+        } else if (a.state === 'flee') {
+          if ((a.calmT -= dt) <= 0) { a.state = 'stand'; a.timer = 3 + R() * 6; play(a, a.idle); }
+          else {
+            const pace = Math.min(1, a.calmT);
+            if (fleeAction) fleeAction.timeScale = (a.run ? 1 : a.rate * RUN_LEGS) * pace;
+            stepTo(a, a.yaw, runSpeed(a) * pace, 5, dt, true);
+          }
+        }
         if (a.state === 'stand' && a.timer <= 0) {
           const t = spot(a.ok, a.home.x, a.home.z, a.home.r);
-          if (t && a.walk) { a.target = t; a.state = 'walk'; play(a, a.walk); }
+          if (t && a.walk) { a.target = t; a.state = 'walk'; a.timer = 30; play(a, a.walk); }   // gives up after 30 s if another animal is in the way
           else a.timer = 4 + R() * 8;
         }
         if (a.state === 'walk') {
           const dx = a.target[0] - b.position.x, dz = a.target[1] - b.position.z, dist = Math.hypot(dx, dz);
-          if (dist < 0.6) {
+          if (dist < 0.6 || a.timer <= 0) {
             a.state = 'stand'; a.timer = 5 + R() * 14;
             play(a, a.eat && R() < 0.55 ? a.eat : a.idle);
           } else {
-            const want = Math.atan2(dx, dz);
-            let turn = ((want - a.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-            a.yaw += Math.max(-1, Math.min(1, turn)) * Math.min(1, dt * 1.6);
-            const go = a.speed * dt * Math.max(0.15, Math.cos(turn));
-            const nx = b.position.x + Math.sin(a.yaw) * go, nz = b.position.z + Math.cos(a.yaw) * go;
-            b.position.set(nx, heightJ(nx, nz), nz);
-            b.rotation.y = a.yaw;
+            stepTo(a, Math.atan2(dx, dz), a.speed, 1.6, dt, false);
           }
         }
         // herd life above keeps running off screen; only the drawing stops. Close ones stay drawn, because the
         // shadow map is only redrawn now and then and must already hold them when you turn round.
         if (a.patch && layShadow(a, d)) flat = true;
         b.visible = inView || d < KEEP_R;
-        if (b.visible && d < MOVE_R) a.mixer.update(dt);
+        a.acc += dt;
+        const every = d < LOD_NEAR || a.state === 'flee' && d < LOD_MID ? 1 : d < LOD_MID ? 2 : 4;
+        if (b.visible && d < MOVE_R) { if ((frameNo + a.id) % every === 0) { a.mixer.update(a.acc); a.acc = 0; } }
+        else a.acc = 0;
       }
       alphaBack.visible = flat;
     },

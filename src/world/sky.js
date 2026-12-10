@@ -1,6 +1,6 @@
 // Sky gradient with the original BFCM Skate painted clouds.
 import * as THREE from 'three/webgpu';
-import { Fn, positionWorld, cameraPosition, texture, pow, normalize, smoothstep, mix } from 'three/tsl';
+import { Fn, positionWorld, cameraPosition, texture, pow, normalize, smoothstep, mix, dot, vec3 } from 'three/tsl';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import basisJs from 'three/addons/libs/basis/basis_transcoder.js?url';
@@ -8,7 +8,7 @@ import basisWasm from 'three/addons/libs/basis/basis_transcoder.wasm?url';
 import { C } from './coast.js';
 import { SKATE_ASSETS } from './skate-plants.js';
 
-export const HAZE = '#9fcbea';
+export const HAZE = '#c5c9c7';
 
 // Source card azimuth, elevation, size, atlas cell, and horizontal flip.
 const CLOUD_CARDS = [
@@ -40,7 +40,7 @@ function makeCloudGeometry() {
   return mergeGeometries(cards);
 }
 
-export async function createSky(scene, renderer) {
+export async function createSky(scene, renderer, sunDir) {
   const manager = new THREE.LoadingManager();
   manager.setURLModifier((url) => {
     if (url.endsWith('/basis_transcoder.js')) return basisJs;
@@ -55,8 +55,11 @@ export async function createSky(scene, renderer) {
   const skyMat = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, fog: false });
   skyMat.colorNode = Fn(() => {
     const dir = normalize(positionWorld.sub(cameraPosition));
-    const col = mix(C('#b4e2f7'), C('#2aa2ee'), pow(smoothstep(0.0, 0.62, dir.y), 0.7));
-    return mix(C(HAZE), col, smoothstep(-0.02, 0.07, dir.y));
+    const facingSun = dot(dir, vec3(...sunDir.toArray())).max(0);
+    const skyBlue = mix(C('#a1c5dc'), C('#427eb1'), pow(smoothstep(0.02, 0.76, dir.y), 0.75));
+    const air = mix(C(HAZE), skyBlue, smoothstep(-0.015, 0.25, dir.y));
+    const glow = pow(facingSun, 9).mul(smoothstep(-0.035, 0.06, dir.y));
+    return mix(air, C('#f7dbb6'), glow.mul(0.46)).add(C('#fff0d4').mul(pow(facingSun, 1400)).mul(0.6));
   })();
   const sky = new THREE.Mesh(new THREE.SphereGeometry(12000, 32, 16), skyMat);
   sky.frustumCulled = false;

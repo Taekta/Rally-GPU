@@ -53,7 +53,7 @@ export function createUI(S, on) {
     // controls come from createGrass(); values are saved in localStorage 'savannaGrass'
     grassEditor(controls, defaults) {
       const saved = JSON.parse(localStorage.getItem('savannaGrass') || '{}');
-      const store = () => localStorage.setItem('savannaGrass', JSON.stringify(Object.fromEntries(controls.map((k) => [k.key, k.get()]))));
+      const store = () => localStorage.setItem('savannaGrass', JSON.stringify(Object.fromEntries(controls.filter((k) => !k.temp).map((k) => [k.key, k.get()]))));   // temp = a test switch, never saved
       const fmt = (k, v) => (k.step >= 1 ? String(Math.round(v)) : Number(v).toFixed(2));
       const rows = $('grassRows'), tabs = $('grassTabs'), inputs = [];
       const groups = [...new Set(controls.map((k) => k.group))];
@@ -70,7 +70,7 @@ export function createUI(S, on) {
       };
       tabs.addEventListener('click', (e) => { if (e.target.dataset.g) show(e.target.dataset.g); });
       for (const k of controls) {
-        if (saved[k.key] !== undefined) k.set(saved[k.key]);
+        if (saved[k.key] !== undefined && !k.temp) k.set(saved[k.key]);
         const P = panes[k.group];
         const inp = document.createElement('input'); inp.type = k.type;
         let refresh;

@@ -35,7 +35,7 @@ const HTML = `
   <div class="tr"><div id="rTime">0:00.00</div><div id="rBest">BEST --</div><canvas id="rMap" width="208" height="208"></canvas><div id="rFps">-- FPS</div></div>
   <div id="rWrong" hidden>WRONG WAY</div>
 </div>
-<div id="rBtns" hidden><button id="rPauseB" aria-label="Pause">II</button><button id="rFix" aria-label="Back on road" title="Back on road">&#8635;</button></div>
+<div id="rBtns" hidden><button id="rPauseB" aria-label="Pause">II</button><button id="rFix" aria-label="Back on road" title="Back on road">&#8635;</button><button id="rCog" aria-label="Visual settings" title="Visual settings"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button></div>
 <div id="rTilt" hidden aria-label="Camera angle: drag up or down"><i></i></div>
 <div id="rTouch" hidden>
   <div><button data-k="l" aria-label="Steer left">&#9664;</button><button data-k="r" aria-label="Steer right">&#9654;</button></div>
@@ -102,8 +102,26 @@ const HTML = `
 <div id="rPause" class="dlg" hidden><div>
   <h2>Paused</h2>
   <div class="seg"><button id="rResume" data-main>Resume</button><button id="rRestart">Restart</button><button id="rPMenu">Menu</button></div>
-  <div class="seg"><button id="rCamB">Camera</button><button id="rBack">Back on road</button><button id="rSnd">Sound</button></div>
+  <div class="seg"><button id="rCamB">Camera</button><button id="rBack">Back on road</button><button id="rSnd">Sound</button><button id="rPVis">Visuals</button></div>
   <div id="rRallyCam" class="seg"><button id="rCamClose" aria-pressed="false">Close camera</button><button id="rCamReset">Reset camera angle</button></div>
+</div></div>
+<div id="rVis" class="dlg" hidden><div>
+  <h2>Visuals</h2>
+  <div class="grp"><div class="lbl">Sharpness</div>
+    <div class="seg" data-k="res"><button data-v="2">Normal</button><button data-v="3">High</button><button data-v="4">Ultra</button></div></div>
+  <div class="row2">
+    <div class="grp"><div class="lbl">Grass</div>
+      <div class="seg" data-k="grass"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
+    <div class="grp"><div class="lbl">Shadows</div>
+      <div class="seg" data-k="shadows"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
+  </div>
+  <div class="row2">
+    <div class="grp"><div class="lbl">Smooth edges</div>
+      <div class="seg" data-k="msaa"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
+    <div class="grp"><div class="lbl">Show FPS</div>
+      <div class="seg" data-k="fps"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
+  </div>
+  <div class="seg"><button id="rVGrass">Grass editor</button><button id="rVDone" data-main>Done</button></div>
 </div></div>
 <div id="rBig" hidden><canvas width="1024" height="1024"></canvas><p>Red: jumps  -  Tap to close</p></div>
 <div id="rToast"></div>`;
@@ -156,7 +174,7 @@ export function createRally({ scene, camera, renderer, dom, sunDir, solids, onEx
   // ---------- menu: home (race mode) -> where (laps, rivals) -> car + Start; Settings from home ----------
   function menuScreen(n) { root.querySelectorAll('#rMenu .scr').forEach((s) => { s.hidden = s.dataset.scr !== n; }); }
   root.querySelectorAll('#rMenu .navb[data-to]').forEach((b) => b.addEventListener('click', () => menuScreen(b.dataset.to)));
-  const getK = (k) => (k === 'sound' ? (S.mute ? 0 : 1) : k === 'res' ? getRes() : k === 'grass' || k === 'shadows' ? (getOpt(k) ? 1 : 0) : S[k]);
+  const getK = (k) => (k === 'sound' ? (S.mute ? 0 : 1) : k === 'res' ? getRes() : k === 'grass' || k === 'shadows' || k === 'msaa' ? (getOpt(k) ? 1 : 0) : S[k]);
   function syncMenu() {
     root.querySelectorAll('.seg[data-k]').forEach((seg) => seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(String(getK(seg.dataset.k)) === b.dataset.v))));
     $('rCpuRow').hidden = S.mode !== 'cpu'; $('rLapsGrp').hidden = S.mode === 'free';
@@ -168,7 +186,7 @@ export function createRally({ scene, camera, renderer, dom, sunDir, solids, onEx
     const k = seg.dataset.k, v = b.dataset.v;
     if (k === 'sound') { S.mute = v === '0'; audio.setMuted(S.mute); }
     else if (k === 'res') setRes(+v);
-    else if (k === 'grass' || k === 'shadows') setOpt(k, v === '1');
+    else if (k === 'grass' || k === 'shadows' || k === 'msaa') setOpt(k, v === '1');
     else S[k] = k === 'mode' ? v : +v;
     if (k === 'handling') for (const c of cars) if (!c.isAI) c.arcade = S.handling === 0;
     save(); syncMenu(); document.body.classList.toggle('rshowfps', !!S.fps);
@@ -215,10 +233,21 @@ export function createRally({ scene, camera, renderer, dom, sunDir, solids, onEx
   // ---------- pause, results ----------
   let resumeTo = 'race';
   function togglePause() {
-    if (state === 'pause') { state = resumeTo; show('rPause', false); audio.resume(); }
+    if (state === 'pause') { state = resumeTo; show('rPause', false); show('rVis', false); audio.resume(); }
     else if (state === 'race' || state === 'count' || state === 'done') { resumeTo = state; state = 'pause'; show('rPause', true); audio.suspend(); }
   }
   $('rPauseB').onclick = () => togglePause();
+  // Visuals: the cog on the race screen (pauses, Done resumes) or the Visuals button in the Pause dialog (Done goes back to it)
+  let visBack = false;
+  function openVis() {
+    if (state === 'pause') { visBack = true; show('rPause', false); }
+    else if (state === 'race' || state === 'count' || state === 'done') { visBack = false; resumeTo = state; state = 'pause'; audio.suspend(); }
+    else return;
+    syncMenu(); show('rVis', true);
+  }
+  $('rCog').onclick = openVis; $('rPVis').onclick = openVis;
+  $('rVDone').onclick = () => { if (visBack) { show('rVis', false); show('rPause', true); } else togglePause(); };
+  $('rVGrass').onclick = () => { if (!openGrassEditor) return; show('rVis', false); openGrassEditor(() => { if (state === 'pause') show('rVis', true); }); };
   $('rResume').onclick = () => togglePause();
   $('rRestart').onclick = () => { show('rPause', false); audio.resume(); startRace(); };
   $('rPMenu').onclick = () => { audio.resume(); showMenu(); };
@@ -309,8 +338,12 @@ export function createRally({ scene, camera, renderer, dom, sunDir, solids, onEx
   dom.addEventListener('pointerup', endDrag); dom.addEventListener('pointercancel', endDrag); dom.addEventListener('lostpointercapture', endDrag);
 
   function camTilt(z, s01) { const t = (clamp(S.camTilt || 59, 20, 80) - s01 * SPEED_TILT) * Math.PI / 180, D = 43 * z * (view().dist || 1); return [D * Math.cos(t), D * Math.sin(t)]; }
+  // The camera follows a smoothed height and ignores the body's pitch and roll (owner 2026-12-10 "the camera still shakes
+  // with bumps"): bumps move the car on the screen, not the whole picture.
+  let camY = null; const UPY = new THREE.Vector3(0, 1, 0);
   function updateCam(dt) {
     const c = player, k = snap ? 1 : 1 - Math.exp(-dt * 5.5), v = view();
+    const cy = camY = snap || camY === null || state === 'menu' ? c.y : clamp(camY + (c.y - camY) * (1 - Math.exp(-dt * 3.5)), c.y - 1.2, c.y + 1.2);
     let look = camTgt;
     if (state === 'menu') {
       if (!menuDrag) { menuVel += (MENU_SPIN - menuVel) * (1 - Math.exp(-dt * 0.9)); menuA += menuVel * dt; }
@@ -327,7 +360,7 @@ export function createRally({ scene, camera, renderer, dom, sunDir, solids, onEx
       const speed = clamp(Math.hypot(c.vx, c.vz) / VMAX, 0, 1), rig = S.rallyClose ? RALLY_CLOSE_DISTANCE : RALLY_DISTANCE;
       const size = Math.max(c.size.x, c.size.z), distance = Math.max(rig.minimum, size * rig.vehicle * (camera.aspect < 1 ? 1.18 : 1)) + speed * rig.speed;
       const back = distance * Math.cos(pitch), orbit = camH + yaw;
-      c.bodyBox.getCenter(camTgt).applyQuaternion(c.g.quaternion).add(V.set(c.x, c.y, c.z));
+      c.bodyBox.getCenter(camTgt).applyAxisAngle(UPY, c.h).add(V.set(c.x, cy, c.z));
       camPos.x = camTgt.x - Math.sin(orbit) * back; camPos.z = camTgt.z - Math.cos(orbit) * back;
       camPos.y += (camTgt.y + distance * Math.sin(pitch) - camPos.y) * k;
       camera.position.copy(camPos);
@@ -338,30 +371,28 @@ export function createRally({ scene, camera, renderer, dom, sunDir, solids, onEx
       const z = 1 - camS * SPEED_CLOSE, kd = snap ? 1 : 1 - Math.exp(-dt * 4);
       camH += wrapA(c.h - camH) * (snap ? 1 : 1 - Math.exp(-dt * 2.6));
       const hx = Math.sin(camH), hz = Math.cos(camH), ahead = 13 * (1 + camS * 0.22) * (v.dist || 1);
-      camTgt.lerp(V.set(c.x + hx * ahead, c.y, c.z + hz * ahead), kd);
+      camTgt.lerp(V.set(c.x + hx * ahead, cy, c.z + hz * ahead), kd);
       const [bk, up] = camTilt(z, camS); camera.position.set(camTgt.x - hx * bk, camTgt.y + up, camTgt.z - hz * bk);
     } else if (v.cam === 'cine') {
       cineT += dt; camH += wrapA(c.h - camH) * (snap ? 1 : 1 - Math.exp(-dt * 3));
       const sz = c.size, R = 0.5 * Math.hypot(sz.x, sz.y, sz.z), half = Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.min(1, camera.aspect));
       const a = camH + Math.sin(cineT * CINE.swing) * CINE.side, dist = R / Math.tan(half) / CINE.fill * (1 + Math.sin(cineT * 0.17) * CINE.distAmp), el = (CINE.el + Math.sin(cineT * 0.29) * CINE.elAmp) * Math.PI / 180;
-      V.set(c.x - Math.sin(a) * dist * Math.cos(el), c.y + sz.y * 0.5 + dist * Math.sin(el), c.z - Math.cos(a) * dist * Math.cos(el)); camera.position.lerp(V, snap ? 1 : 1 - Math.exp(-dt * 16));
-      camTgt.lerp(V.set(c.x, c.y + sz.y * 0.45, c.z), snap ? 1 : 1 - Math.exp(-dt * 10));
+      V.set(c.x - Math.sin(a) * dist * Math.cos(el), cy + sz.y * 0.5 + dist * Math.sin(el), c.z - Math.cos(a) * dist * Math.cos(el)); camera.position.lerp(V, snap ? 1 : 1 - Math.exp(-dt * 16));
+      camTgt.lerp(V.set(c.x, cy + sz.y * 0.45, c.z), snap ? 1 : 1 - Math.exp(-dt * 10));
     } else if (v.cam === 'side') {
       camH += wrapA(c.h - camH) * (snap ? 1 : 1 - Math.exp(-dt * 3)); const a = camH + SIDE_A, d = SIDE_D + Math.abs(c.vf) * 0.06;
-      V.set(c.x - Math.sin(a) * d, c.y + SIDE_UP, c.z - Math.cos(a) * d); camera.position.lerp(V, snap ? 1 : 1 - Math.exp(-dt * 8));
-      camTgt.lerp(V.set(c.x + Math.sin(c.h) * 3, c.y + 1, c.z + Math.cos(c.h) * 3), snap ? 1 : 1 - Math.exp(-dt * 10));
+      V.set(c.x - Math.sin(a) * d, cy + SIDE_UP, c.z - Math.cos(a) * d); camera.position.lerp(V, snap ? 1 : 1 - Math.exp(-dt * 8));
+      camTgt.lerp(V.set(c.x + Math.sin(c.h) * 3, cy + 1, c.z + Math.cos(c.h) * 3), snap ? 1 : 1 - Math.exp(-dt * 10));
     } else {   // chase
       camH += wrapA(c.h - camH) * (snap ? 1 : 1 - Math.exp(-dt * 4)); const sp = Math.abs(c.vf), cd = Math.hypot(9.5 + sp * 0.07, 4.2 + sp * 0.02), ct = (v.ct || 25) * Math.PI / 180;
-      V.set(c.x - Math.sin(camH) * cd * Math.cos(ct), c.y + cd * Math.sin(ct), c.z - Math.cos(camH) * cd * Math.cos(ct)); camera.position.lerp(V, snap ? 1 : 1 - Math.exp(-dt * 9));
-      camTgt.lerp(V.set(c.x + Math.sin(c.h) * 5, c.y + 1.4, c.z + Math.cos(c.h) * 5), snap ? 1 : 1 - Math.exp(-dt * 10));
+      V.set(c.x - Math.sin(camH) * cd * Math.cos(ct), cy + cd * Math.sin(ct), c.z - Math.cos(camH) * cd * Math.cos(ct)); camera.position.lerp(V, snap ? 1 : 1 - Math.exp(-dt * 9));
+      camTgt.lerp(V.set(c.x + Math.sin(c.h) * 5, cy + 1.4, c.z + Math.cos(c.h) * 5), snap ? 1 : 1 - Math.exp(-dt * 10));
     }
     const g = Math.max(heightJ(camera.position.x, camera.position.z), 0) + 1.4; if (camera.position.y < g) camera.position.y = g;
-    // bumps under the wheels, and a light shake near top speed; the lens widens a little with speed
-    if (state !== 'menu') { let b = 0; for (const w of c.wheels) { b += Math.abs(w.comp - (w.pc ?? w.comp)); w.pc = w.comp; } shake = Math.max(shake, clamp(b * 2, 0, 0.18)); }
+    // The lens widens a little with speed. Camera shake is reserved for hard impacts.
     const sf = state === 'menu' || v.cam === 'cine' ? 0 : v.cam === 'rot' ? camS : clamp(Math.abs(c.vf) / VMAX, 0, 1);
     const fov = state === 'menu' ? (camera.aspect < 1 ? MENU_FOV_PORTRAIT : MENU_FOV) : baseFov + sf * Math.sqrt(sf) * SPEED_FOV;
     if (Math.abs(camera.fov - fov) > 0.02) { camera.fov += (fov - camera.fov) * (snap ? 1 : 1 - Math.exp(-dt * 3)); camera.updateProjectionMatrix(); }
-    if (sf > 0.7 && c.contacts && state === 'race') shake = Math.max(shake, (sf - 0.7) * SPEED_SHAKE);
     if (shake > 0.001) { camera.position.x += (Math.random() - 0.5) * shake; camera.position.y += (Math.random() - 0.5) * shake; shake *= Math.exp(-dt * 7); }
     camera.lookAt(look);
     snap = false;
@@ -403,7 +434,7 @@ export function createRally({ scene, camera, renderer, dom, sunDir, solids, onEx
 
   function showMenu() {
     state = 'menu'; toggleBig(false);
-    for (const id of ['rHud', 'rBtns', 'rTilt', 'rTouch', 'rResult', 'rPause', 'rCount', 'rGarage']) show(id, false);
+    for (const id of ['rHud', 'rBtns', 'rTilt', 'rTouch', 'rResult', 'rPause', 'rVis', 'rCount', 'rGarage']) show(id, false);
     show('rMenu', true); menuScreen('home'); syncMenu(); document.body.classList.remove('rfree');
     audio.setEngine(0, 0, false, false); audio.setSkid(0); audio.setWind(0);
     setupCars();
@@ -412,7 +443,7 @@ export function createRally({ scene, camera, renderer, dom, sunDir, solids, onEx
     await setupP; if (!player || !active) return;
     player.isAI = false;
     toggleBig(false);
-    for (const id of ['rMenu', 'rResult', 'rPause', 'rGarage']) show(id, false);
+    for (const id of ['rMenu', 'rResult', 'rPause', 'rVis', 'rGarage']) show(id, false);
     for (const id of ['rHud', 'rBtns', 'rTilt']) show(id, true);
     show('rTouch', MOBILE); setView(S.view);
     document.body.classList.toggle('rfree', S.mode === 'free');
@@ -570,6 +601,7 @@ export function createRally({ scene, camera, renderer, dom, sunDir, solids, onEx
   return {
     get active() { return active; },
     get car() { return player; },
+    get cars() { return cars; },
     get state() { return state; },
     enter() {
       active = true; document.body.classList.add('driving');
@@ -578,7 +610,7 @@ export function createRally({ scene, camera, renderer, dom, sunDir, solids, onEx
     },
     exit() {
       active = false; state = 'off'; document.body.classList.remove('driving', 'rfree'); toggleBig(false);
-      for (const id of ['rHud', 'rBtns', 'rTilt', 'rTouch', 'rResult', 'rPause', 'rCount', 'rGarage', 'rMenu']) show(id, false);
+      for (const id of ['rHud', 'rBtns', 'rTilt', 'rTouch', 'rResult', 'rPause', 'rVis', 'rCount', 'rGarage', 'rMenu']) show(id, false);
       loadId++;
       for (const c of cars) removeCar(c, scene);
       const at = player ? { x: player.x, z: player.z, h: player.h } : null;

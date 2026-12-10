@@ -3,11 +3,11 @@
 // grass and cliff rock are painted by the shader; the wash of the waves on the beach is our toon
 // water's (toon-water.js).
 import * as THREE from 'three/webgpu';
-import { Fn, If, attribute, cameraViewMatrix, vec3, vec4, abs, dot, sqrt, positionWorld, normalWorld, normalWorldGeometry, normalViewGeometry, normalFlat, normalize, vec2, float, mix, smoothstep, max, exp, pow, length, fwidth, sin, floor, fract, time, vertexStage, texture } from 'three/tsl';
+import { Fn, If, attribute, cameraViewMatrix, vec3, vec4, abs, dot, sqrt, positionWorld, normalWorld, normalWorldGeometry, normalViewGeometry, normalFlat, normalize, vec2, float, mix, smoothstep, max, exp, pow, length, fwidth, dFdx, dFdy, sin, floor, fract, time, vertexStage, texture } from 'three/tsl';
 import { noiseT, fbmT, hashT } from '../noise.js';
 import { HW } from './stage.js';
-import { rutSample } from '../rally/ruts.js';
-import { HALF, CELL, GN, CLIFF_DETAIL, Hg, Fg, Rg, SDg, Tg, Wg, Pg, shelterAt, landJ, heightJ, sampleGroundGrid, sunTint, C } from './coast.js';
+import { localRutRange, localRutSample, RUT_WIN, rutSample } from '../rally/ruts.js';
+import { HALF, CELL, GN, CLIFF_DETAIL, Hg, Fg, Rg, SDg, Tg, Wg, Pg, shelterAt, landJ, heightJ, sampleGroundGrid, sunTint, C, STAGE } from './coast.js';
 import { wNoise, rs, aaStep, foamLace, scallop, swashBase, toonSwash, shoreFoam, PALETTE } from './toon-water.js';
 
 export const SAND_HEX = '#f2e0b7';
@@ -37,7 +37,7 @@ const windUV = (P) => vec2(P.x.mul(0.58).add(P.y.mul(0.8146)), P.y.mul(0.58).sub
 const RIP_DIR = [0.86, -0.51];
 const ripProfile = (f) => smoothstep(0.0, 0.62, f).mul(float(1).sub(smoothstep(0.62, 1.0, f)));
 // tyre tracks as a height (m): the groove pressed in, the loose ridge beside it
-const rutH = (P) => { const r = rutSample(P); return r.y.mul(0.04).sub(r.x.mul(0.08)); };
+const rutH = (P) => { const r = localRutSample(P); return r.y.mul(0.04).sub(r.x.mul(0.08)); };
 
 // grid lines of the coarse outer sheet: every 64 m across the square, then wider and wider
 export const RING = (() => {
@@ -73,7 +73,10 @@ function pieceGeometry(i0, j0) {
     const lo = fine ? landJ(x, z) : null;
     const stone = fine ? lo.rock : Rg[k];
     gd.set([sd + (-200 - sd) * sh, fresh, stone], v * 3);
-    gt.set(fine ? [Math.min(lo.lat, 60), lo.wadi, lo.pan, 0] : [Tg[k], Wg[k], Pg[k], 0], v * 4);
+    // gt.w = signed metres from the road's centre line: it stays exact between the 2 m points, the plain distance does not
+    const wadiV = fine ? lo.wadi : Wg[k], panV = fine ? lo.pan : Pg[k], latV = fine ? Math.min(lo.lat, 60) : Tg[k];
+    const tr = latV < 30 ? STAGE.trackAt(x, z) : null;
+    gt.set([latV, wadiV, panV, tr && tr.i >= 0 ? Math.max(-60, Math.min(60, tr.lat)) : 60], v * 4);
   }
   for (let b = 0; b < count; b++) for (let a = 0; a < count; a++) {
     const p = b * n + a, q = p + 1, r = p + n, s = r + 1;
@@ -96,7 +99,7 @@ function ringGeometry() {
   const L = RING, n = L.length, pos = new Float32Array(n * n * 3), nor = new Float32Array(n * n * 3), gd = new Float32Array(n * n * 3), gt = new Float32Array(n * n * 4), idx = [];
   for (let j = 0, v = 0; j < n; j++) for (let i = 0; i < n; i++, v++) {
     const x = L[i], z = L[j], o = landJ(x, z), h = o.h, fresh = o.fresh, rock = o.rock;
-    gt.set([Math.min(o.lat, 60), o.wadi, o.pan, 0], v * 4);
+    gt.set([Math.min(o.lat, 60), o.wadi, o.pan, Math.min(o.lat, 60)], v * 4);
     const e = 6, nx = landJ(x - e, z).h - landJ(x + e, z).h, nz = landJ(x, z - e).h - landJ(x, z + e).h, l = Math.hypot(nx, 2 * e, nz);
     // inside the square the sheet dips under the detailed ground
     const m = Math.max(Math.abs(x), Math.abs(z)), drop = m <= 448 ? 8 : m <= 512 ? 1.5 : 0;
@@ -118,21 +121,41 @@ function ringGeometry() {
   return g;
 }
 
+// Pebbles lying on the road: one round stone per square of a grid, some squares empty. Returns (stone, its shadow, lit side).
+const SUN_XZ = [-0.72, 0.70];   // which way the sun is, flat on the ground (main.js SUN)
+const pebbles = (P, scale, seed, dens) => {
+  const g = P.mul(scale), i = floor(g).add(seed), f = fract(g);
+  const c = vec2(hashT(i), hashT(i.add(31.7))).mul(0.4).add(0.3), r = hashT(i.add(7.1)).mul(0.13).add(0.09);
+  const q = f.sub(c), qq = vec2(q.x.mul(hashT(i.add(3.3)).mul(0.6).add(0.75)), q.y);
+  const aa = fwidth(g.x).add(fwidth(g.y)).mul(0.7).add(0.012);
+  const on = smoothstep(dens.add(0.02), dens.sub(0.02), hashT(i.add(11.9))).mul(float(1).sub(smoothstep(0.22, 0.6, aa)));
+  const body = float(1).sub(smoothstep(r.sub(aa), r.add(aa), length(qq))).mul(on);
+  const shade = float(1).sub(smoothstep(r.sub(aa), r.add(aa), length(qq.add(vec2(SUN_XZ[0], SUN_XZ[1]).mul(r.mul(0.7)))))).mul(on);
+  const lit = smoothstep(-0.02, 0.03, qq.x.mul(SUN_XZ[0]).add(qq.y.mul(SUN_XZ[1])));
+  return vec3(body, shade, lit);
+};
+
 export function createGround(scene) {
   const SAND = C(SAND_HEX), SAND2 = C('#e1c18e'), SHALLOW = C(PALETTE.shallow), FOAM = C('#f8ffff');
   const mat = new THREE.MeshLambertNodeMaterial();
+  const mapP = positionWorld.xz;
+  const loose = texture(LOOSE, windUV(mapP).mul(0.133));
+  const grit = texture(PACKED, mapP.mul(0.48));
   mat.normalNode = Fn(() => {
     const grade = float(1).sub(normalWorldGeometry.y);
     const stone = smoothstep(0.18, 0.42, attribute('gd', 'vec3').z);
     const faceted = smoothstep(0.16, 0.44, grade).mul(stone).mul(0.12);
     const base = normalize(mix(normalViewGeometry, normalFlat, faceted));
     // tyre grooves: slope of the rut height, turned into the view
-    const P = positionWorld.xz, e = 0.09, h0 = rutH(P);
-    const near = float(1).sub(smoothstep(0.2, 1.5, fwidth(P.x).add(fwidth(P.y))));
-    const gW = vec3(h0.sub(rutH(P.add(vec2(e, 0)))).div(e), 0, h0.sub(rutH(P.add(vec2(0, e)))).div(e)).mul(near);
+    const P = mapP, e = 0.09, px = fwidth(P.x).add(fwidth(P.y));
+    const gW = vec3(0).toVar();
+    If(px.lessThan(1.5).and(localRutRange(P).lessThan(RUT_WIN / 2 - 4)), () => {
+      const h0 = rutH(P);
+      const near = float(1).sub(smoothstep(0.2, 1.5, px));
+      gW.assign(vec3(h0.sub(rutH(P.add(vec2(e, 0)))).div(e), 0, h0.sub(rutH(P.add(vec2(0, e)))).div(e)).mul(near));
+    });
     // photo detail: grit on the road, wind-blown sand elsewhere; fades out before it gets smaller than a pixel
     const tdist = attribute('gt', 'vec4').x, onRoad = float(1).sub(smoothstep(HW - 0.5, HW + 1.0, tdist));
-    const loose = texture(LOOSE, windUV(P).mul(0.133)), grit = texture(PACKED, P.mul(0.48));
     const fine = float(1).sub(smoothstep(0.25, 2.5, fwidth(P.x).add(fwidth(P.y))));
     const dn = mix(loose.xy.sub(0.5).mul(0.55), grit.xy.sub(0.5).mul(0.9), onRoad).mul(fine);
     const dW = vec3(dn.x, 0, dn.y.negate());
@@ -184,7 +207,7 @@ export function createGround(scene) {
     const gt = attribute('gt', 'vec4'), tdist = gt.x, wadiK = gt.y, panK = gt.z;
     const roadKv = float(0).toVar();
     // photo detail in the brightness: loose sand everywhere it is sandy, finer grit on the road (added below)
-    const looseB = texture(LOOSE, windUV(P).mul(0.133)).z, gritB = texture(PACKED, P.mul(0.48)).z, gritB2 = texture(PACKED, P.mul(0.13).add(0.37)).z;
+    const looseB = loose.z, gritB = grit.z, gritB2 = texture(PACKED, P.mul(0.13).add(0.37)).z;
     const fineD = float(1).sub(smoothstep(0.3, 3.0, px));
     alb.mulAssign(looseB.sub(0.5).mul(0.30).mul(fineD).mul(float(1).sub(grassK.mul(0.7))).add(1));
     const speck = noiseT(P.mul(7.3)).mul(0.65).add(noiseT(P.mul(2.9).add(5.1)).mul(0.35));
@@ -203,39 +226,72 @@ export function createGround(scene) {
       panCol.assign(mix(panCol, C('#d7c7a6'), smoothstep(0.6, 0.85, n1).mul(0.35)));
       alb.assign(mix(alb, panCol, panK));
     });
+    // The stage road (owner 2026-12-10 "make it amazing, rally terrain is so so"): two dark packed wheel tracks, a pale
+    // loose crown between them, streaks that run along the road, loose gravel piled at the edges, and crisp pebbles.
     If(tdist.lessThan(HW + 4.0), () => {
-      const edge = tdist.add(noiseT(P.mul(0.35)).sub(0.5).mul(1.4)).add(noiseT(P.mul(1.7)).sub(0.5).mul(0.35));
-      const roadK = float(1).sub(smoothstep(HW - 0.5, HW + 1.0, edge));
+      const lat = abs(gt.w);   // exact metres from the centre line
+      const wobA = noiseT(P.mul(0.21)).sub(0.5), wobB = noiseT(P.mul(0.9).add(3.0)).sub(0.5);
+      const edge = lat.add(noiseT(P.mul(0.35)).sub(0.5).mul(1.4)).add(noiseT(P.mul(1.7)).sub(0.5).mul(0.35));
+      const roadK = float(1).sub(aaStep(HW + 0.15, edge));
       roadKv.assign(roadK);
       const sandy = max(float(1).sub(grassK), wadiK);
       // laterite gravel on the plain, packed pale sand on dunes, beach and riverbed, a grey crust on the pan
-      const gravel = mix(C('#ad7548'), C('#cb986a'), smoothstep(0.3, 0.72, n2)).toVar();
-      gravel.assign(mix(gravel, C('#e0bd92'), smoothstep(0.66, 0.8, speck).mul(near).mul(0.55)));
-      gravel.assign(mix(gravel, C('#7d5537'), smoothstep(0.3, 0.2, speck).mul(near).mul(0.45)));
+      const gravel = mix(C('#b3774a'), C('#cd9767'), smoothstep(0.3, 0.72, n2)).toVar();
+      gravel.assign(mix(gravel, C('#a56a42'), smoothstep(0.55, 0.75, noiseT(P.mul(0.07).add(20.0))).mul(0.5)));   // darker damp stretches
       const packed = mix(alb, C('#c6a77a'), 0.28).mul(0.94);
       const road = mix(gravel, packed, sandy).toVar();
-      road.mulAssign(gritB.sub(0.48).mul(0.75).add(gritB2.sub(0.5).mul(0.35)).mul(fineD.mul(0.8).add(0.2)).add(1));
+      road.mulAssign(gritB.sub(0.48).mul(0.55).add(gritB2.sub(0.5).mul(0.3)).mul(fineD.mul(0.8).add(0.2)).add(1));
       road.assign(mix(road, panCol.mul(0.93), panK));
-      // two worn wheel lines, a loose ridge in the middle, loose stuff at the edges
-      const lane = smoothstep(0.5, 0.12, abs(tdist.sub(0.9))).mul(noiseT(vec2(tdist.mul(3.0), P.x.add(P.y).mul(0.08))).mul(0.5).add(0.5));
-      road.mulAssign(float(1).sub(lane.mul(0.13).mul(mid)));
-      road.mulAssign(smoothstep(0.4, 0.0, tdist).mul(0.05).add(1.0));
-      road.assign(mix(road, mix(road.mul(1.1), C('#d8b98f'), 0.3), smoothstep(HW - 1.6, HW, tdist).mul(0.5)));
-      const berm = exp(tdist.sub(HW + 1.5).div(1.1).pow(2.0).negate()).mul(float(1).sub(roadK));
+      const firm = float(1).sub(panK.mul(0.7));   // the salt pan keeps only faint tracks
+      // long streaks that follow the road
+      const streak = noiseT(vec2(lat.mul(2.6), P.x.add(P.y).mul(0.05))).mul(0.6).add(noiseT(vec2(lat.mul(7.0).add(4.0), P.x.sub(P.y).mul(0.09))).mul(0.4));
+      road.mulAssign(streak.sub(0.5).mul(0.2).mul(mid).add(1));
+      // two packed wheel tracks: darker and redder, with a thin polished line where the tyres run
+      const tLat = lat.sub(0.95).add(wobA.mul(0.3));
+      const track = smoothstep(0.62, 0.3, abs(tLat)).mul(streak.mul(0.5).add(0.65)).mul(firm);
+      road.assign(mix(road, road.mul(mix(vec3(0.74, 0.66, 0.6), vec3(0.86, 0.84, 0.8), sandy)), track));
+      const shine = smoothstep(0.13, 0.05, abs(tLat.add(wobB.mul(0.12)))).mul(near.mul(0.6).add(0.4)).mul(firm);
+      road.assign(mix(road, road.mul(1.22), shine.mul(0.55)));
+      // the loose crown between the tracks, and loose gravel thrown to the edges
+      const crown = smoothstep(0.55, 0.2, lat.add(wobA.mul(0.35))).mul(firm);
+      const windrow = smoothstep(HW - 1.7, HW - 0.5, lat.add(wobA.mul(0.8))).mul(firm);
+      const looseK = max(crown, windrow);
+      road.assign(mix(road, mix(road.mul(1.16), C('#dcbc90'), 0.35), looseK.mul(0.75)));
+      // pebbles: thick on the crown and at the edges, few in the wheel tracks
+      const dens = mix(float(0.22), float(0.8), looseK).mul(float(1).sub(track.mul(0.8)));
+      const pA = pebbles(P, 5.5, 0.0, dens), pB = pebbles(P, 2.3, 40.0, dens.mul(looseK.mul(0.6).add(0.12)));
+      const stone = max(pA.x, pB.x), stShade = max(pA.y, pB.y).mul(float(1).sub(stone));
+      const stLit = mix(pA.z, pB.z, smoothstep(0.0, 0.01, pB.x));
+      const stoneCol = mix(mix(C('#9a7352'), C('#b4a08a'), smoothstep(0.3, 0.7, speck)), mix(C('#ecd6b0'), C('#f3ead9'), smoothstep(0.3, 0.7, speck)), stLit);
+      road.mulAssign(float(1).sub(stShade.mul(0.34)));
+      road.assign(mix(road, mix(stoneCol, packed.mul(mix(0.8, 1.15, stLit)), sandy.mul(0.6)), stone.mul(firm.mul(0.9).add(0.1))));
+      // a low bank of thrown gravel outside the edge, and a dark line where the grass begins
+      const berm = exp(edge.sub(HW + 1.3).div(1.0).pow(2.0).negate()).mul(float(1).sub(roadK));
       alb.assign(mix(alb, mix(alb.mul(1.08), road.mul(1.12), 0.5), berm.mul(0.6)));
+      alb.mulAssign(float(1).sub(smoothstep(0.5, 0.0, abs(edge.sub(HW + 0.4))).mul(float(1).sub(roadK)).mul(grassK).mul(0.22)));
+      // bigger stones thrown onto the verge: painted like the pebbles, so no rock on or beside the road uses any triangles
+      // (owner 2026-12-10: "ensure the rocks on the road dont use any tris")
+      const pV = pebbles(P, 1.7, 80.0, berm.mul(0.55).add(0.05)), vOn = float(1).sub(roadK).mul(smoothstep(HW + 3.6, HW + 2.4, edge));
+      alb.mulAssign(float(1).sub(pV.y.mul(float(1).sub(pV.x)).mul(vOn).mul(0.36)));
+      alb.assign(mix(alb, mix(C('#8f6d50'), mix(C('#d8c09c'), C('#efe2c8'), smoothstep(0.3, 0.7, speck)), pV.z), pV.x.mul(vOn)));
       alb.assign(mix(alb, road, roadK));
     });
-    // bold wind ripples on loose sand (dunes, beach, riverbed), never on the road, the pan or under grass
-    {
-      const rQ = vec2(P.x.mul(RIP_DIR[0]).add(P.y.mul(RIP_DIR[1])), P.y.mul(RIP_DIR[0]).sub(P.x.mul(RIP_DIR[1])));
-      const nA = texture(LOOSE, P.mul(0.011)).z, nB = texture(LOOSE, P.mul(0.027).add(0.5)).z;
+    // Sand ripples are only evaluated where loose sand is visible and the wavelength still covers a pixel.
+    const sandCover = float(1).sub(grassK).mul(float(1).sub(roadKv)).mul(float(1).sub(panK)).mul(smoothstep(-0.2, 1.4, y));
+    const rQ = vec2(P.x.mul(RIP_DIR[0]).add(P.y.mul(RIP_DIR[1])), P.y.mul(RIP_DIR[0]).sub(P.x.mul(RIP_DIR[1])));
+    const ripplePx = fwidth(rQ.x).mul(2.55).add(fwidth(rQ.y).mul(0.3));
+    const gradX = dFdx(P).toVar(), gradY = dFdy(P).toVar();
+    If(sandCover.greaterThan(0.005).and(ripplePx.lessThan(0.43)), () => {
+      const nA = texture(LOOSE, P.mul(0.011)).grad(gradX.mul(0.011), gradY.mul(0.011)).z;
+      const nB = texture(LOOSE, P.mul(0.027).add(0.5)).grad(gradX.mul(0.027), gradY.mul(0.027)).z;
       const rPh = rQ.x.mul(2.55).add(nA.mul(7.2)).add(nB.mul(5.0)).add(sin(rQ.y.mul(0.23).add(nA.mul(3.8))).mul(1.3));
       const rMix = smoothstep(0.35, 0.65, nB);
       const rH = mix(ripProfile(fract(rPh)), ripProfile(fract(rPh.mul(1.16).add(nB.mul(5.3)))), rMix);
       const patchR = smoothstep(0.3, 0.62, nA.mul(0.6).add(nB.mul(0.4)));
-      const rAmt = float(1).sub(smoothstep(0.14, 0.43, fwidth(rPh))).mul(float(1).sub(grassK)).mul(float(1).sub(roadKv)).mul(float(1).sub(panK))
-        .mul(smoothstep(-0.2, 1.4, y)).mul(patchR.mul(0.78).add(0.22));
+      const rAmt = float(1).sub(smoothstep(0.14, 0.43, ripplePx)).mul(sandCover).mul(patchR.mul(0.78).add(0.22));
       alb.mulAssign(rH.sub(0.55).mul(0.24).mul(rAmt).add(1));
+    });
+    {
       // fine grain close by: single grains, a little coarser on the road
       const g18 = P.mul(18.0), speck = hashT(floor(g18)).sub(0.5).mul(float(1).sub(smoothstep(0.35, 0.8, fwidth(g18.x).add(fwidth(g18.y)))));
       alb.mulAssign(speck.mul(mix(0.09, 0.15, roadKv)).mul(float(1).sub(grassK.mul(0.6))).add(1));
@@ -294,7 +350,7 @@ export function createGround(scene) {
       col.assign(mix(col, mix(col, FOAM, 0.7), lace.mul(sheet).mul(smoothstep(-0.4, 1.6, b))));
       col.assign(mix(col, FOAM, front.mul(shoreFoam)));
     });
-    return col.mul(sunTint(P)).mul(1.3);   // lifted: the lamp model alone leaves sand and grass dull
+    return col.mul(sunTint(P)).mul(1.16);
   })();
 
   let pieces = 0;

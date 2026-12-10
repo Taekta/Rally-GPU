@@ -4,7 +4,7 @@
 // presses in, green = the loose stuff pushed up beside it. Max blending, so marks never darken past one pass.
 // The ground shader (ground.js) reads it for darker packed lines and real-looking grooves (lighting from the slope).
 import * as THREE from 'three/webgpu';
-import { texture, uv, vec2, vec4, float, smoothstep, abs, uniform, max } from 'three/tsl';
+import { Fn, If, texture, uv, vec2, vec4, float, smoothstep, abs, uniform, max } from 'three/tsl';
 
 export const RUT_WIN = 192;
 const RES = 2048, SNAP = 8, MAX = 768;
@@ -14,12 +14,34 @@ rutRT.texture.wrapS = rutRT.texture.wrapT = THREE.RepeatWrapping;
 rutRT.texture.minFilter = rutRT.texture.magFilter = THREE.LinearFilter;
 export const rutCenter = uniform(new THREE.Vector2(1e5, 1e5));   // centre of the live square (far away until driving starts)
 
-// (groove, berm) at a world spot; 0 outside the live square
-export const rutSample = (P) => {
-  // the stamp camera writes z upwards, which lands in the texture's rows top-down: sample with z negated
-  const r = texture(rutRT.texture, vec2(P.x, P.y.negate()).div(RUT_WIN)).xy;
+// Whole-race tracks (owner 2026-12-10 "tyre tracks disappear too fast"): a second, coarser picture of the whole 1 km
+// square (25 cm a pixel on PCs, 50 cm on phones). Every stamp goes into both; it is wiped only when a race starts.
+// Close to the car the sharp picture is used, further away this one, so a lap's tracks are still there next time round.
+const MAP_HALF = 512, MAP_RES = matchMedia('(pointer: coarse)').matches ? 2048 : 4096;
+const MAP_TEXEL = MAP_HALF * 2 / MAP_RES;
+export const rutMapRT = new THREE.RenderTarget(MAP_RES, MAP_RES, { depthBuffer: false, generateMipmaps: false });
+rutMapRT.texture.minFilter = rutMapRT.texture.magFilter = THREE.LinearFilter;
+
+// The stamp camera writes z upwards, so sample the texture with z negated.
+export const localRutSample = (P) => {
   const d = max(abs(P.x.sub(rutCenter.x)), abs(P.y.sub(rutCenter.y)));
-  return r.mul(smoothstep(RUT_WIN / 2 - 4, RUT_WIN / 2 - 20, d));
+  const close = texture(rutRT.texture, vec2(P.x, P.y.negate()).div(RUT_WIN)).level(0).xy;
+  return close.mul(float(1).sub(smoothstep(RUT_WIN / 2 - 20, RUT_WIN / 2 - 4, d)));
+};
+export const localRutRange = P => max(abs(P.x.sub(rutCenter.x)), abs(P.y.sub(rutCenter.y)));
+
+const wholeRutSample = Fn(([P]) => {
+  const result = vec2(0).toVar();
+  If(max(abs(P.x), abs(P.y)).lessThan(MAP_HALF - 2), () => {
+    const uv = vec2(P.x.div(MAP_HALF * 2).add(0.5), float(0.5).sub(P.y.div(MAP_HALF * 2)));
+    result.assign(texture(rutMapRT.texture, uv).level(0).xy.mul(0.72));
+  });
+  return result;
+});
+
+// A cleared part of the live texture still shows any marks left on a previous lap.
+export const rutSample = (P) => {
+  return max(wholeRutSample(P), localRutSample(P));
 };
 
 export function createRuts() {
@@ -45,6 +67,12 @@ export function createRuts() {
   clearMat.blending = THREE.NoBlending; clearMat.colorNode = vec4(0, 0, 0, 1);
   const clears = Array.from({ length: 48 }, () => { const m = new THREE.Mesh(quad, clearMat); m.frustumCulled = false; m.renderOrder = 1; m.visible = false; scene.add(m); return m; });
   scene.add(stamps);
+  // the whole-map copy: the same stamps at their world spots
+  const mapScene = new THREE.Scene(), mapCam = new THREE.OrthographicCamera(-MAP_HALF, MAP_HALF, MAP_HALF, -MAP_HALF, -1, 1);
+  const mapStamps = new THREE.InstancedMesh(stamps.geometry, stampMat, MAX);
+  mapStamps.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3);
+  mapStamps.frustumCulled = false; mapStamps.count = 0; mapScene.add(mapStamps);
+  let mapWipe = true;
 
   const list = [];   // pending stamps: ax, az, bx, bz, width, intensity, berm
   let clearN = 0, wipeAll = true;
@@ -53,7 +81,9 @@ export function createRuts() {
 
   function clearRect(x0, z0, x1, z1) {   // world rectangle, split where it crosses the wrap edges
     const w = x1 - x0, h = z1 - z0; if (w <= 0 || h <= 0) return;
-    if (w >= RUT_WIN || h >= RUT_WIN) { wipeAll = true; return; }
+    // A strip is always as long as the whole square, so only a rectangle that covers the square both ways means "wipe
+    // everything". (Fixed 2026-12-10: this said "or", so every 8 m step of the car wiped all the tracks.)
+    if (w >= RUT_WIN && h >= RUT_WIN) { wipeAll = true; return; }
     const wx = wrap(x0), wz = wrap(z0);
     const xs = wx + w > RUT_WIN ? [[wx, RUT_WIN - wx], [0, wx + w - RUT_WIN]] : [[wx, w]];
     const zs = wz + h > RUT_WIN ? [[wz, RUT_WIN - wz], [0, wz + h - RUT_WIN]] : [[wz, h]];
@@ -77,16 +107,23 @@ export function createRuts() {
       center.set(nx, nz);
     },
     stamp(ax, az, bx, bz, width, I, berm = 0.8) { if (list.length < MAX * 7) list.push(ax, az, bx, bz, width, I, berm); },
-    reset() { wipeAll = true; list.length = 0; },
+    reset() { wipeAll = true; mapWipe = true; list.length = 0; },
     flush(renderer) {
-      if (!wipeAll && clearN === 0 && list.length === 0) return;
-      let n = 0;
+      if (!wipeAll && !mapWipe && clearN === 0 && list.length === 0) return;
+      let n = 0, nm = 0;
       for (let k = 0; k < list.length && n < MAX - 4; k += 7) {
         const ax = list[k], az = list[k + 1], bx = list[k + 2], bz = list[k + 3], w = list[k + 4];
         const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz) + w * 0.6;
         const cx = wrap((ax + bx) / 2), cz = wrap((az + bz) / 2), reach = len / 2 + w + 0.5;
         Q.setFromAxisAngle(Z, Math.atan2(dz, dx)); Sc.set(len, w * 2.2, 1);
         Col.setRGB(list[k + 5], list[k + 5] * list[k + 6], 0);
+        if (nm < MAX) {
+          // Keep narrow tyres visible even when the mark straddles two coarse map pixels.
+          Sc.set(len + MAP_TEXEL, Math.max(Sc.y, MAP_TEXEL * 2.1), 1);
+          M.compose(V.set((ax + bx) / 2, (az + bz) / 2, 0), Q, Sc);
+          mapStamps.setMatrixAt(nm, M); mapStamps.setColorAt(nm, Col); nm++;
+          Sc.set(len, w * 2.2, 1);
+        }
         const offX = [0], offZ = [0];
         if (cx < reach) offX.push(RUT_WIN); else if (cx > RUT_WIN - reach) offX.push(-RUT_WIN);
         if (cz < reach) offZ.push(RUT_WIN); else if (cz > RUT_WIN - reach) offZ.push(-RUT_WIN);
@@ -101,6 +138,12 @@ export function createRuts() {
       if (wipeAll) { renderer.setClearColor(0x000000, 1); renderer.clear(); wipeAll = false; }
       renderer.autoClear = false;
       renderer.render(scene, cam);
+      if (mapWipe || nm > 0) {
+        mapStamps.count = nm; mapStamps.instanceMatrix.needsUpdate = true; mapStamps.instanceColor.needsUpdate = true;
+        renderer.setRenderTarget(rutMapRT);
+        if (mapWipe) { renderer.setClearColor(0x000000, 1); renderer.clear(); mapWipe = false; }
+        renderer.render(mapScene, mapCam);
+      }
       renderer.autoClear = prevAuto; renderer.setClearColor(prevColor, prevAlpha);
       renderer.setRenderTarget(prevRT);
       for (let i = 0; i < clearN; i++) clears[i].visible = false;

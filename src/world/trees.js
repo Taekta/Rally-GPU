@@ -15,6 +15,10 @@ const BAOBABS = [[55, 115, 1.1, 'a'], [HILL[0] - 26, HILL[1] + 14, 1.2, 'a'], [1
 
 // Owner's reference picture (2026-12-09): a few big lone umbrella trees, low bushes in small clumps, open grass.
 // Bushes sit in small tight clumps: 1 inside a clump, 0 on open grass.
+// How deep a bush is set into the ground (m). The bush models are rounded underneath, so standing on the surface they
+// touched it at one point and looked as if they floated above their shadow (owner 2026-12-10 "lets fix or delete").
+// Now the wide part meets the ground, and deeper still on a slope so the downhill side stays in the ground too.
+const bushSink = (x, z, sc) => 0.12 + sc * (0.24 + Math.min(0.4, slopeJ(x, z)) * 0.7);
 const bushClump = (x, z) => ss(0.74, 0.78, noiseJ(x / 20 + 3.7, z / 20 - 5.2));
 
 function rockGeometry(seed) {
@@ -68,7 +72,7 @@ export async function createTrees(scene, sunDir) {
     || BAOBABS.some(([bx, bz]) => Math.hypot(x - bx, z - bz) < 7)
     || featuredPlants.some(([, px, pz]) => Math.hypot(x - px, z - pz) < 5);
   for (const [kind, x, z, size] of featuredPlants) {
-    add(kind, x, heightJ(x, z) - 0.15, z, size, size, null, 0.08);
+    add(kind, x, heightJ(x, z) - (kind.startsWith('bush') ? bushSink(x, z, size) : 0.15), z, size, size, null, 0.08);
     if (kind.startsWith('bush')) count.bushes++;
     else count.trees++;
   }
@@ -108,7 +112,7 @@ export async function createTrees(scene, sunDir) {
     const v = hashJ(jx * 0.11, jz * 0.13);
     if (r < pB) {
       // each spot is a tight clump: one main bush with 1 to 4 smaller ones touching it
-      const bushAt = (bx, bz, sc, n) => { add('bush' + Math.floor(hashJ(bz * 0.9 + n, bx * 1.3) * 3), bx, heightJ(bx, bz) - 0.12, bz, sc, sc * (0.85 + hashJ(bz, bx) * 0.3), null); count.bushes++; };
+      const bushAt = (bx, bz, sc, n) => { add('bush' + Math.floor(hashJ(bz * 0.9 + n, bx * 1.3) * 3), bx, heightJ(bx, bz) - bushSink(bx, bz, sc), bz, sc, sc * (0.85 + hashJ(bz, bx) * 0.3), null); count.bushes++; };
       const main = 1.3 + v * v * 1.5, extra = 1 + Math.floor(hashJ(jx * 2.1, jz * 3.3) * 4);
       bushAt(jx, jz, main, 0);
       for (let n = 1; n <= extra; n++) {

@@ -10,7 +10,6 @@ import {
 import { noiseJ, ss } from '../noise.js';
 import { HW } from './stage.js';
 import { HALF, SDg, cloudShadowT, heightJ, landJ, sampleGroundGrid, slopeJ } from './coast.js';
-import { HAZE } from './sky.js';
 
 const TERRAIN_SPAN = 1280; // covers [-640, +640] m around coast center
 const TERRAIN_HALF = TERRAIN_SPAN / 2;
@@ -191,27 +190,32 @@ export function createGrass(scene, renderer, sunDir, { maxStorageBytes = 2684354
   const ON = uniform(0);
   const kN = uniform(1);
   const AN = uniform(1);
+  // Car footprint (owner 2026-12-10 "fix grass clipping"): blades under the car lie flat and lean out of its body.
+  // carP = x, ground y, z; carD = sin, cos of the heading; carS = half width, half length (m)
+  const carP = uniform(new THREE.Vector3(1e6, 1e6, 1e6));
+  const carD = uniform(new THREE.Vector2(0, 1));
+  const carS = uniform(new THREE.Vector2(0.95, 2.2));
+  const lodShow = uniform(0);   // grass editor: Show detail levels (paints each level its own colour)
+  const pxK = uniform(0.001);   // metres one screen pixel covers at 1 m from the camera (set every frame)
+  const carFlat = uniform(1);   // grass editor: Flatten under car
+  const carView = uniform(1);   // grass editor: Clear view of car
+  const carPush = uniform(0.45);   // grass editor: Push-away width (m beside the body where blades lean out)
+  const carWake = uniform(0.35);   // grass editor: Car wake (how much moving grass bends behind the car)
 
   // Savanna World sun, sky, fog, and biome-matched blade palettes
   const gM = uniform(sunDir.clone());
-  const IM = uniform(new THREE.Color('#ffe6b8'));
-  const LM = uniform(new THREE.Color('#2aa2ee'));
-  const RM = uniform(new THREE.Color(HAZE));
-  const WM = uniform(new THREE.Color(HAZE));
-  const GM = uniform(90);
-  const KM = uniform(2600);
   const JM = uniform(1.35);
   const YM = uniform(1.12);
   const XM = uniform(1.0);
 
   // Savanna golden-olive grass + lush green lagoon grass (exact grasslands green near lagoon)
-  const savBase = uniform(new THREE.Color('#5a4e1c'));
-  const savTip = uniform(new THREE.Color('#deb95b'));
-  const savLo = uniform(new THREE.Color('#6a6630'));
+  const savBase = uniform(new THREE.Color('#514724'));
+  const savTip = uniform(new THREE.Color('#d4b36f'));
+  const savLo = uniform(new THREE.Color('#646139'));
   const lagBase = uniform(new THREE.Color('#1a4309'));
   const lagTip = uniform(new THREE.Color('#9ab36b'));
   const lagLo = uniform(new THREE.Color('#2f580e'));
-  const shadeTone = uniform(new THREE.Vector3(0.61, 0.66, 0.85)); // blue-leaning shadow step (grass editor: Shadow depth)
+  const shadeTone = uniform(new THREE.Vector3(0.54, 0.61, 0.83)); // blue-leaning shadow step (grass editor: Shadow depth)
 
   const UN = Fn(([col]) => {
     const t0 = BN(col);
@@ -238,11 +242,17 @@ export function createGrass(scene, renderer, sunDir, { maxStorageBytes = 2684354
   // Detail levels: blades nearer than NEAR_M are drawn with 5 curved segments from slots [0, NEAR_CAP); farther ones
   // (the shader already draws them straight past 30 m) with 1 segment from slots [NEAR_CAP, r). One material, two draws.
   const NEAR_M = 32;
-  const m = instancedArray(2, 'uint').toAtomic();
+  const m = instancedArray(3, 'uint').toAtomic();
   const h = new THREE.IndirectStorageBufferAttribute(new Uint32Array([30, 0, 0, 0, 0]), 1);
   const g = storage(h, 'uint', 5);
   const hFar = new THREE.IndirectStorageBufferAttribute(new Uint32Array([6, 0, 0, 0, 0]), 1);
   const gFar = storage(hFar, 'uint', 5);
+  // A small list of blades for the sun only. The rest of the field never enters the shadow pass.
+  const SHADOW_RADIUS = 12, SHADOW_CAP = 4096;
+  const shadowOn = uniform(0);
+  const shadowSlots = instancedArray(SHADOW_CAP, 'uint');
+  const shadowIndirect = new THREE.IndirectStorageBufferAttribute(new Uint32Array([6, 0, 0, 0, 0]), 1);
+  const shadowDraw = storage(shadowIndirect, 'uint', 5);
 
   const makePlace = (R) => Fn(() => {
     const T = R.T, sp = R.sp;
@@ -335,6 +345,8 @@ export function createGrass(scene, renderer, sunDir, { maxStorageBytes = 2684354
           const wMuls = [1, 0.85, 0.82];
           const leanOffs = [0, 0.14, 0.18];
           const shadow = XF(vec3(cx, ch, cz));
+          const carDistance = vec2(cx, cz).distance(carP.xz);
+          const shadowChance = float(1).sub(smoothstep(SHADOW_RADIUS - 4, SHADOW_RADIUS, carDistance)).mul(0.22);
 
           for (let k = 0; k < 3; k++) {
             If(float(k).lessThan(splits), () => {
@@ -352,6 +364,13 @@ export function createGrass(scene, renderer, sunDir, { maxStorageBytes = 2684354
                 u.element(slot).assign(vec4(cx, ch, cz, bW.mul(wMuls[k])));
                 d.element(slot).assign(vec4(fYaw.add(yawOffs[k]), colBri, bH.mul(hMuls[k]), lean.add(leanOffs[k])));
                 p.element(slot).assign(vec4(old, shadow, fresh, 0));
+                // Pick a stable subset of clumps so the GPU cap does not decide which shadows survive each frame.
+                if (k === 0) {
+                  If(shadowOn.greaterThan(0).and(shadowChance.greaterThan(sp1)), () => {
+                    const shadowSlot = atomicAdd(m.element(2), uint(1));
+                    If(shadowSlot.lessThan(uint(SHADOW_CAP)), () => { shadowSlots.element(shadowSlot).assign(slot); });
+                  });
+                }
               });
             });
           }
@@ -365,11 +384,13 @@ export function createGrass(scene, renderer, sunDir, { maxStorageBytes = 2684354
   const computeReset = Fn(() => {
     atomicStore(m.element(0), uint(0));
     atomicStore(m.element(1), uint(0));
+    atomicStore(m.element(2), uint(0));
   })().compute(1);
 
   const computeFinalize = Fn(() => {
     g.element(1).assign(atomicLoad(m.element(0)).min(uint(NEAR_CAP)));
     gFar.element(1).assign(atomicLoad(m.element(1)).min(uint(FAR_CAP)));
+    shadowDraw.element(1).assign(atomicLoad(m.element(2)).min(uint(SHADOW_CAP)));
   })().compute(1);
 
   // One-face blade strip (drawn double-sided; the back side lights with the mirrored normals, as the old second face did).
@@ -389,15 +410,17 @@ export function createGrass(scene, renderer, sunDir, { maxStorageBytes = 2684354
   }
 
   // Blade shader from world-D8CWJsbR.js, shared by the near and far meshes (each mesh says where its slots start).
-  function buildBladeMaterial() {
+  const viewCenter = vec3(s.x, c, s.y);
+  function buildBladeMaterial(shadowOnly = false) {
     const baseU = uniform(0).onObjectUpdate(({ object }) => object.userData.grassBase || 0);
-    const iIdx = instanceIndex.add(baseU.toUint());
+    const iIdx = shadowOnly ? shadowSlots.element(instanceIndex) : instanceIndex.add(baseU.toUint());
+    const viewPos = shadowOnly ? viewCenter : cameraPosition;
     const mat = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide });
     const lodStart = float(30);
 
     const a = u.element(iIdx);
     const oPos = a.xyz;
-    const sDist = cameraPosition.distance(oPos);
+    const sDist = viewPos.distance(oPos);
     const c = smoothstep(lodStart.mul(0.5), lodStart, sDist);
     const lFade = smoothstep(lodStart, cN, sDist);
     const mData = d.element(iIdx);
@@ -414,7 +437,25 @@ export function createGrass(scene, renderer, sunDir, { maxStorageBytes = 2684354
 
     const vYaw = mData.x;
     const yBri = mData.y;
-    const bLen = mData.z.mul(mix(1, 0, lFade));
+    // where this blade sits in the car's own frame (lx across, lz along)
+    const cdx = oPos.x.sub(carP.x), cdz = oPos.z.sub(carP.z);
+    const cLz = cdx.mul(carD.x).add(cdz.mul(carD.y)).abs();
+    const cLx = cdx.mul(carD.y).sub(cdz.mul(carD.x)).abs();
+    const cNear = step(carP.y.sub(oPos.y).abs(), 3).mul(carFlat);
+    // tight to the body (owner 2026-12-10: the first try left a bald ring round the car): only blades right under the
+    // body go short, and only the ones within a hand of the sides lean out a little, so tall grass stands against the car
+    const under = smoothstep(carS.x.add(0.1), carS.x.sub(0.15), cLx).mul(smoothstep(carS.y.add(0.1), carS.y.sub(0.15), cLz)).mul(cNear);
+    const beside = smoothstep(carS.x.add(carPush), carS.x.sub(0.1), cLx).mul(smoothstep(carS.y.add(carPush), carS.y.sub(0.1), cLz)).mul(cNear);
+    const bLen0 = mData.z.mul(mix(1, 0, lFade)).mul(mix(1, 0.12, under.clamp(0, 1)));
+    // Clear view of the car (owner 2026-12-10): in the strip between the camera and the car, a blade's tip is kept just
+    // under the line from the eye to the car's body, so tall grass never covers the car. Off when no car is driving.
+    const sSeg = vec2(carP.x, carP.z).sub(viewPos.xz);
+    const sT = oPos.xz.sub(viewPos.xz).dot(sSeg).div(sSeg.dot(sSeg).max(0.01)).clamp(0, 1);
+    const sLat = oPos.xz.distance(viewPos.xz.add(sSeg.mul(sT)));
+    const sLineY = mix(viewPos.y, carP.y.add(0.75), sT);
+    const sRoom = sLineY.sub(oPos.y).sub(0.15).max(0.08);
+    const sOn = smoothstep(carS.x.add(0.9), carS.x.add(0.2), sLat).mul(step(0.03, sT)).mul(step(carP.y, 1e5)).mul(carView);
+    const bLen = bLen0.mul(mix(1, sRoom.div(fN.mul(bLen0).max(0.01)).min(1), sOn));
     const xLean = mData.w;
     const SFlutter = w3;
 
@@ -423,7 +464,8 @@ export function createGrass(scene, renderer, sunDir, { maxStorageBytes = 2684354
     const re = fN.mul(bLen);
     const ie = GN(float(1).sub(ne), 2);
     const ae = float(1).sub(ne);
-    const oe = pN.mul(a.w).mul(mix(ie, ae, c));
+    // never thinner than about one screen pixel: thinner blades flicker and look pixelated (owner 2026-12-10)
+    const oe = pN.mul(a.w).mul(mix(ie, ae, c)).max(sDist.mul(pxK));
     const se = te.sub(0.5).mul(oe);
     const ce = ne.mul(re);
     const le = w1;
@@ -448,7 +490,9 @@ export function createGrass(scene, renderer, sunDir, { maxStorageBytes = 2684354
     const Te = JN(Se.negate().mul(Ce)).mul(vec3(0, ne.add(0.01), 0));
     const Ee = JN(Se.negate().mul(Ce).mul(0.9)).mul(vec3(0, ne.add(0.01).mul(0.9), 0));
     const De = Te.sub(Ee).normalize();
-    const Oe = XN(xe, pe.add(ye)).mul(XN(de, fe)).mul(YN(vYaw));
+    const bc = vec3(carP.x, 0, carP.z).sub(vec3(oPos.x, 0, oPos.z)).normalize();
+    const xc = vec3(bc.z, 0, bc.x.negate());
+    const Oe = XN(xc, beside.clamp(0, 1).mul(0.75)).mul(XN(xe, pe.add(ye))).mul(XN(de, fe)).mul(YN(vYaw));
     const ke = vec3(0, De.z.negate(), De.y);
     // front-side normals (the old face 1); the back side uses them mirrored and swapped (the old face 2)
     const Ae = Oe.mul(YN(float(Math.PI * 0.3)).mul(ke));
@@ -470,10 +514,12 @@ export function createGrass(scene, renderer, sunDir, { maxStorageBytes = 2684354
     const ze = float(1).sub(c).mul(0.25);
 
     mat.positionNode = Me.add(oPos);
+    if (shadowOnly) return mat;
 
     const Av = varying(Ae), Jv = varying(je), Zv = varying(ze);
     const Glo = varying(colAt(0.35)), Gmid = varying(colAt(0.82)), Gtip = varying(colAt(1));
     const Ke = varying(vec4(ne, oPos.y, c, te));
+    const dV = varying(vec2(oPos.x, oPos.z).distance(s));   // metres from the spot the blades were placed round (the camera)
     const safeNorm = (v) => v.div(v.length().max(1e-5));
 
     mat.colorNode = Fn(() => {
@@ -486,17 +532,18 @@ export function createGrass(scene, renderer, sunDir, { maxStorageBytes = 2684354
       const sNorm = safeNorm(mix(He, Ue, n0));
       const side = smoothstep(0.40, 0.46, sNorm.dot(gM).add(0.5).div(1.5));
       const sunny = smoothstep(0.5, 0.6, shVar);
-      const flat = band.mul(mix(0.86, 1.0, side));
+      const flat = band.mul(mix(vec3(0.74, 0.79, 0.90), vec3(1.10, 1.02, 0.89), side));
       const shaded = flat.mul(shadeTone);
       const gOut = mix(shaded, flat, sunny).mul(TOON_TINT).toVar();
       // far away the blades melt into one flat body colour
       const camD = cameraPosition.distance(positionWorld);
       const vDist = smoothstep(cN, cN.mul(0.7), camD).mul(0.8).add(0.2);
       gOut.assign(mix(mix(Gmid.mul(shadeTone), Gmid, sunny).mul(TOON_TINT), gOut, vDist));
-      const fogF = smoothstep(GM, KM, camD);
-      gOut.assign(mix(gOut, WM, fogF));
       gOut.assign(UN(gOut.mul(JM)));
-      return vec4(gOut, 1);
+      // Show detail levels: red = full blades (5 pieces), orange = simple blades (1 piece), green = every 4th blade,
+      // blue = every 16th blade. The far cards are purple.
+      const lodCol = mix(mix(mix(vec3(1, 0.15, 0.1), vec3(1, 0.6, 0.1), step(NEAR_M, dV)), vec3(0.2, 0.8, 0.2), step(RINGS[0].outer, dV)), vec3(0.2, 0.4, 1), step(RINGS[1].outer, dV));
+      return vec4(mix(gOut, lodCol, lodShow.mul(0.8)), 1);
     })();
 
     return mat;
@@ -515,6 +562,15 @@ export function createGrass(scene, renderer, sunDir, { maxStorageBytes = 2684354
   meshFar.name = 'grass-far';
   meshFar.userData.grassBase = NEAR_CAP;
   scene.add(meshFar);
+  const shadowMesh = new THREE.Mesh(buildBladeGeometry(1), buildBladeMaterial(true));
+  shadowMesh.geometry.indirect = shadowIndirect;
+  shadowMesh.name = 'grass-local-shadow';
+  shadowMesh.layers.set(1);   // enabled on the sun's shadow camera only
+  shadowMesh.castShadow = true;
+  shadowMesh.frustumCulled = false;
+  shadowMesh.visible = false;
+  scene.add(shadowMesh);
+  const lastShadowCar = new THREE.Vector2();
 
   // ---- far billboard cards (owner 2026-12-09 "billboard or cheap card grass") ----
   // One upright quad per spot, turned to face the camera, cut out with a painted clump-of-blades mask.
@@ -574,10 +630,8 @@ export function createGrass(scene, renderer, sunDir, { maxStorageBytes = 2684354
       const flat = band.mul(mix(0.86, 1.0, m0.g)).mul(mix(0.9, 1.05, bri));
       const sunny = float(1).sub(cloudV.mul(0.95));
       const outC = mix(flat.mul(shadeTone), flat, sunny).mul(TOON_TINT).toVar();
-      const fogF = smoothstep(GM, KM, cameraPosition.distance(positionWorld));
-      outC.assign(mix(outC, WM, fogF));
       outC.assign(UN(outC.mul(JM)));
-      return vec4(outC, m0.r);
+      return vec4(mix(outC, vec3(0.75, 0.25, 0.95), lodShow.mul(0.8)), m0.r);
     })();
     const mesh2 = new THREE.Mesh(geo, mat);
     mesh2.frustumCulled = false; mesh2.name = 'grass-cards'; mesh2.count = n;   // WebGPU draws object.count instances
@@ -612,35 +666,54 @@ export function createGrass(scene, renderer, sunDir, { maxStorageBytes = 2684354
     num('windSpeed', 'Wind speed', 0, 4, 0.05),
     num('dry', 'Dry patches', 0, 1, 0.05, CN),
     num('cardH', 'Far card height', 0, 3, 0.05, cardH),
+    { ...num('lodShow', 'Show detail levels', 0, 1, 1, lodShow), temp: true },
+    num('carFlat', 'Flatten under car', 0, 1, 0.05, carFlat),
+    num('carPush', 'Push-away width', 0.1, 2, 0.05, carPush),
+    num('carView', 'Clear view of car', 0, 1, 1, carView),
+    num('carWake', 'Car wake', 0, 1, 0.05, carWake),
     { ...num('bright', 'Brightness', 0.5, 1.6, 0.02), set: (v) => { P.bright = v; TOON_TINT.value.copy(TOON_BASE).multiplyScalar(v); } },
-    { ...num('shadow', 'Shadow depth', 0, 2, 0.05), set: (v) => { P.shadow = v; shadeTone.value.set(1 - 0.39 * v, 1 - 0.34 * v, 1 - 0.15 * v).max(new THREE.Vector3(0.05, 0.05, 0.05)); } },
+    { ...num('shadow', 'Shadow depth', 0, 2, 0.05), set: (v) => { P.shadow = v; shadeTone.value.set(1 - 0.46 * v, 1 - 0.39 * v, 1 - 0.17 * v).max(new THREE.Vector3(0.05, 0.05, 0.05)); } },
     { key: 'savFoot', label: 'Savanna foot', type: 'color', ...col(savBase) },
     { key: 'savTip', label: 'Savanna tip', type: 'color', ...col(savTip) },
     { key: 'lagFoot', label: 'Lagoon foot', type: 'color', ...col(lagBase) },
     { key: 'lagTip', label: 'Lagoon tip', type: 'color', ...col(lagTip) },
   ];
-  const GROUP = {'scale': 'Size', 'height': 'Size', 'width': 'Size', 'heightVar': 'Size', 'cardH': 'Size', 'density': 'Spread', 'distance': 'Spread', 'clumpSize': 'Spread', 'clumpHeight': 'Spread', 'clumpPull': 'Spread', 'splits': 'Spread', 'wind': 'Motion', 'windSpeed': 'Motion', 'dry': 'Colour', 'bright': 'Colour', 'shadow': 'Colour', 'savFoot': 'Colour', 'savTip': 'Colour', 'lagFoot': 'Colour', 'lagTip': 'Colour'};   // editor tab of each control
+  const GROUP = {'scale': 'Size', 'height': 'Size', 'width': 'Size', 'heightVar': 'Size', 'cardH': 'Size', 'density': 'Spread', 'distance': 'Spread', 'clumpSize': 'Spread', 'clumpHeight': 'Spread', 'clumpPull': 'Spread', 'splits': 'Spread', 'wind': 'Motion', 'windSpeed': 'Motion', 'lodShow': 'Spread', 'carFlat': 'Motion', 'carPush': 'Motion', 'carView': 'Motion','carWake': 'Motion','dry': 'Colour', 'bright': 'Colour', 'shadow': 'Colour', 'savFoot': 'Colour', 'savTip': 'Colour', 'lagFoot': 'Colour', 'lagTip': 'Colour'};   // editor tab of each control
   for (const k of controls) { k.group = GROUP[k.key]; const set0 = k.set; k.set = (v) => { set0(v); dirty = true; }; }
   const defaults = Object.fromEntries(controls.map((k) => [k.key, k.get()]));
 
   return {
     controls, defaults, cardCount: cards.count,
-    update(camera, on, seconds, { mode = 'walk', aboveGround = 0 } = {}) {
+    // how many blades each detail level is drawing right now (read back from the graphics card)
+    async stats() {
+      const n = new Uint32Array(await renderer.getArrayBufferAsync(m.value));
+      return { fullBlades: Math.min(n[0], NEAR_CAP), simpleBlades: Math.min(n[1], FAR_CAP), fullAsked: n[0], simpleAsked: n[1], fullMax: NEAR_CAP, simpleMax: FAR_CAP,
+        shadowBlades: Math.min(n[2], SHADOW_CAP), cards: cards.count, triangles: Math.min(n[0], NEAR_CAP) * 10 + Math.min(n[1], FAR_CAP) * 2 + cards.count * 2 };
+    },
+    update(camera, on, seconds, { mode = 'walk', aboveGround = 0, car = null, shadows = false } = {}) {
+      if (car) {
+        carP.value.set(car.x, car.y, car.z); carD.value.set(Math.sin(car.h), Math.cos(car.h));
+        if (car.size) carS.value.set(car.size.x * 0.5, car.size.z * 0.5);
+      } else carP.value.set(1e6, 1e6, 1e6);
       cards.mesh.visible = on;
       mesh.visible = meshFar.visible = on && aboveGround < 230;
+      shadowMesh.visible = mesh.visible && shadows && !!car;
+      const wantShadow = Number(shadowMesh.visible);
+      if (shadowOn.value !== wantShadow) { shadowOn.value = wantShadow; dirty = true; }
       if (!mesh.visible) { wasShown = false; return; }
+      if (shadowMesh.visible && Math.hypot(car.x - lastShadowCar.x, car.z - lastShadowCar.y) > 0.35) dirty = true;
       if (!wasShown) { dirty = true; wasShown = true; }
 
       if (lastSec !== null) windT += Math.min(0.1, Math.max(0, seconds - lastSec)) * P.windSpeed;
       lastSec = seconds;
       oN.value = windT;
       if (mode === 'walk') {
-        const fx = camera.position.x, fz = camera.position.z, fy = camera.position.y - 1.75;
+        const fx = car ? car.x : camera.position.x, fz = car ? car.z : camera.position.z, fy = car ? car.y : camera.position.y - 1.75;
         TN.value.set(fx, fy, fz);
         if (hasPrev) {
           const dx = fx - prevPos.x, dz = fz - prevPos.z;
           const dist = Math.hypot(dx, dz);
-          EN.value = Math.min(1, dist * 12);
+          EN.value = Math.min(1, dist * 12) * (car ? carWake.value : 1);
           if (dist > 1e-4) { ON.value = dx / dist; kN.value = dz / dist; }
         }
         prevPos.set(fx, fy, fz);
@@ -651,6 +724,7 @@ export function createGrass(scene, renderer, sunDir, { maxStorageBytes = 2684354
         hasPrev = false;
       }
 
+      pxK.value = 2 * Math.tan(camera.fov * Math.PI / 360) / Math.max(1, renderer.domElement.height) * 1.2;
       camera.updateMatrixWorld();
       camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
       l.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -660,6 +734,7 @@ export function createGrass(scene, renderer, sunDir, { maxStorageBytes = 2684354
       for (let k = 0; k < 16 && !moved; k++) if (Math.abs(pv[k] - lastPV[k]) > 1e-5) moved = true;
       if (!moved) return;
       dirty = false;
+      if (shadowMesh.visible) lastShadowCar.set(car.x, car.z);
       for (let k = 0; k < 16; k++) lastPV[k] = pv[k];
       for (const R of RINGS) { R.gx.value = Math.round(camera.position.x / R.sp); R.gz.value = Math.round(camera.position.z / R.sp); }
       s.value.set(camera.position.x, camera.position.z);

@@ -14,7 +14,7 @@ import { createUI } from './ui.js';
 import { createRally } from './rally/rally.js';
 import { STAGE } from './world/coast.js';
 
-const S = Object.assign({ shadows: true, clouds: true, trees: true, grass: true, animals: true, aa: true, res: 2 },
+const S = Object.assign({ shadows: true, clouds: true, trees: true, grass: true, animals: true, aa: true, msaa: !matchMedia('(pointer: coarse)').matches, res: 2 },   // msaa: on for PCs, off for phones (it costs about a quarter of the speed)
   JSON.parse(localStorage.getItem('savannaSettings') || '{}'));
 if (![2, 3, 4].includes(S.res)) S.res = 2;   // 0.75x and 1x were removed (owner 2026-12-09)
 const save = () => localStorage.setItem('savannaSettings', JSON.stringify(S));
@@ -45,25 +45,26 @@ const backendName = 'WebGPU';
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(HAZE);
-scene.fog = new THREE.Fog(HAZE, 90, 2600);
+scene.fog = new THREE.Fog(HAZE, 55, 830);
 const camera = new THREE.PerspectiveCamera(60, 1, 0.2, 14000);
 
 // warm, fairly low sun
-const SUN = new THREE.Vector3(-0.62, 0.5, 0.6).normalize();
-scene.add(new THREE.HemisphereLight('#d6ebff', '#b07a40', 1.15));
-const sun = new THREE.DirectionalLight('#ffe6b8', 2.2);
+const SUN = new THREE.Vector3(-0.62, 0.40, 0.6).normalize();
+scene.add(new THREE.HemisphereLight('#bfdcff', '#8e6d54', 0.72));
+const sun = new THREE.DirectionalLight('#ffe1b0', 2.52);
 sun.castShadow = S.shadows;
 sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -140, right: 140, top: 140, bottom: -140, near: 10, far: 1600 });
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.25; sun.shadow.radius = 1.5;
 sun.shadow.autoUpdate = false;
+sun.shadow.camera.layers.enable(1);   // local blade casters are visible only to the sun
 scene.add(sun, sun.target);
 
 // ---------- world ----------
 const ground = createGround(scene);
 const sea = createSea(scene, SUN);
 const grass = createGrass(scene, renderer, SUN, { maxStorageBytes });
-const [trees, sky] = await Promise.all([createTrees(scene, SUN), createSky(scene, renderer)]);
+const [trees, sky] = await Promise.all([createTrees(scene, SUN), createSky(scene, renderer, SUN)]);
 const animals = createAnimals(scene, SUN, { phone: matchMedia('(pointer: coarse)').matches });   // loads in the background
 cloudsOn.value = S.clouds ? 1 : 0;
 
@@ -99,7 +100,7 @@ const player = createPlayer(camera, renderer.domElement, ui);
 // ---------- rally mode: the Drive button (or V) puts a car on the stage; again to walk where the car stopped ----------
 const rally = createRally({ scene, camera, renderer, dom: renderer.domElement, sunDir: SUN, solids: trees.solids,
   onExit: () => toggleDrive(), getRes: () => S.res, setRes: (v) => { S.res = v; resize(); save(); ui.syncRes(); },
-  getOpt: (k) => S[k], setOpt: (k, v) => { S[k] = v; sun.castShadow = S.shadows; sun.shadow.needsUpdate = true; save(); document.querySelector(`.row[data-key="${k}"]`)?.setAttribute('aria-checked', v); },
+  getOpt: (k) => S[k], setOpt: (k, v) => { S[k] = v; if (k === 'msaa') buildPipeline(); sun.castShadow = S.shadows; sun.shadow.needsUpdate = true; save(); document.querySelector(`.row[data-key="${k}"]`)?.setAttribute('aria-checked', v); },
   openGrassEditor: (onClose) => ui.openGrassEditor(onClose) });
 const driveBtn = document.getElementById('driveBtn');
 function toggleDrive() {
@@ -130,7 +131,10 @@ addEventListener('resize', resize); resize();
 // ---------- post (SMAA edge smoothing) ----------
 const pipeline = new THREE.RenderPipeline(renderer);
 pipeline.outputColorTransform = false;
-pipeline.outputNode = smaa(renderOutput(pass(scene, camera)));
+// Thin grass blades are narrower than a pixel, and SMAA alone cannot smooth that (owner 2026-12-10 "grass is pixelated"),
+// so the picture is also drawn with 4 samples per pixel. S.msaa turns it off (Visuals > Smooth edges).
+const buildPipeline = () => { pipeline.outputNode = smaa(renderOutput(pass(scene, camera, { samples: S.msaa ? 4 : 0 }))); pipeline.needsUpdate = true; };
+buildPipeline();
 
 // ---------- speed test: 12 s over the map on a fixed circle, then 12 s walking ----------
 let bench = null;
@@ -153,7 +157,7 @@ function benchStep(dt, ms) {
 // ---------- loop ----------
 const shadowAt = new THREE.Vector2(1e9, 0); let shadowBox = 140;
 let last = performance.now(), frames = 0, acc = 0, lastStats = 0;
-window.__savanna = { camera, player, heightJ, scene, animals, rally, STAGE };
+window.__savanna = { camera, player, heightJ, scene, animals, rally, STAGE, grass };
 window.__renderer = renderer;
 renderer.setAnimationLoop(() => {
   const now = performance.now(), ms = now - last; last = now;
@@ -161,10 +165,10 @@ renderer.setAnimationLoop(() => {
   if (bench) benchStep(dt, ms); else if (rally.active) rally.update(dt); else player.update(dt);
 
   // the haze moves back as the camera rises, so zooming out still shows the land
-  { const up = Math.max(0, player.aboveGround); scene.fog.near = 90 + up * 1.5; scene.fog.far = 2600 + up * 3; }
+  { const up = Math.max(0, player.aboveGround); scene.fog.near = 55 + up * 1.2; scene.fog.far = 830 + up * 3.5; }
   trees.update(camera, S.trees);
-  grass.update(camera, S.grass, now / 1000, { mode: rally.active ? 'walk' : player.mode, aboveGround: player.aboveGround });
-  animals.update(camera, S.animals, dt);
+  grass.update(camera, S.grass, now / 1000, { mode: rally.active ? 'walk' : player.mode, aboveGround: player.aboveGround, car: rally.active ? rally.car : null, shadows: S.shadows });
+  animals.update(camera, S.animals, dt, rally.active ? rally.cars : null);
   sky.update(camera, now / 1000);
 
   // the shadow box follows the camera and grows as it rises, so trees keep their shadows from the air;

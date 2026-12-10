@@ -1,7 +1,7 @@
 /* Rally mode screens, copied from Driftline Rally (game/index.html) so both games look and play the same.
    Menu: a sheet over the live scene (left rail on wide screens, bottom sheet on tall ones). HUD: plain text with shadows, no boxes. */
 #rally {
-  --ink: #14181c; --panel: rgba(18, 22, 26, .82); --line: rgba(255, 255, 255, .14);
+  --ink: #14181c; --panel: #171b20; --line: rgba(255, 255, 255, .14);
   --text: #f3efe6; --dim: #aeb4b8; --hot: #ff5a1f; --hot-ink: #1a0d06; --bad: #ff4d3d;
   --display: "Barlow Condensed", "Arial Narrow", Impact, sans-serif; --body: "Barlow", "Segoe UI", system-ui, sans-serif;
   color: var(--text); font-family: var(--body); user-select: none; -webkit-user-select: none;
@@ -14,7 +14,7 @@ body.driving #grassEd { z-index: 30; }
 body.driving { touch-action: none; }
 
 /* ---------- menu ---------- */
-#rMenu { position: fixed; left: 0; top: 0; bottom: 0; width: min(372px, 100%); background: var(--panel); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+#rMenu { position: fixed; left: 0; top: 0; bottom: 0; width: min(372px, 100%); background: var(--panel);
   border-right: 1px solid var(--line); padding: 22px 20px 20px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; touch-action: pan-y; z-index: 20; }
 #rMenu h1 { font: italic 800 46px/.9 var(--display); margin: 0; letter-spacing: .5px; text-transform: uppercase; }
 #rMenu h1 span { color: var(--hot); }
@@ -97,7 +97,7 @@ body.rshowfps #rFps { display: block; }
 #rTilt { position: fixed; right: 6px; top: 30%; height: 34%; width: 26px; border-radius: 13px; background: rgba(0, 0, 0, .35); border: 1px solid rgba(255, 255, 255, .35); touch-action: none; z-index: 12; }
 #rTilt i { position: absolute; left: 2px; right: 2px; height: 22px; margin-top: -11px; border-radius: 11px; background: rgba(255, 255, 255, .85); pointer-events: none; }
 #rBtns { position: fixed; left: max(12px, env(safe-area-inset-left)); top: calc(max(10px, env(safe-area-inset-top)) + 86px); display: flex; flex-direction: column; gap: 8px; z-index: 12; }
-#rBtns button { width: 42px; height: 42px; border-radius: 8px; background: rgba(0, 0, 0, .45) !important; border: 1px solid var(--line) !important; font: 600 12px var(--display) !important; letter-spacing: .5px; }
+#rBtns button { width: 42px; height: 42px; border-radius: 8px; background: var(--panel) !important; border: 1px solid var(--line) !important; font: 600 12px var(--display) !important; letter-spacing: .5px; }
 #rBtns #rFix { font-size: 22px !important; line-height: 1; }
 #rTouch { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: flex-end;
   padding: 0 max(14px, env(safe-area-inset-left)) max(18px, env(safe-area-inset-bottom)); pointer-events: none; z-index: 12; }
@@ -109,7 +109,7 @@ body.rshowfps #rFps { display: block; }
 #rTouch #rGas.on { background: var(--hot) !important; color: var(--hot-ink); }
 #rCount { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; font: italic 800 150px var(--display); text-shadow: 0 6px 0 rgba(0, 0, 0, .35); z-index: 15; }
 #rally .dlg { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(10, 12, 14, .55); padding: 16px; z-index: 25; }
-#rally .dlg > div { width: min(380px, 100%); background: var(--panel); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid var(--line);
+#rally .dlg > div { width: min(380px, 100%); background: var(--panel); border: 1px solid var(--line);
   border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
 #rally .dlg h2 { font: italic 800 38px/.95 var(--display); margin: 0; text-transform: uppercase; }
 #rally .dlg ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font: 600 19px var(--display); font-variant-numeric: tabular-nums; }
