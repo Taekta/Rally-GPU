@@ -3,7 +3,8 @@ import * as THREE from 'three/webgpu';
 import { Fn, mix, positionWorld } from 'three/tsl';
 import { loadGeminiTrees } from './gemini-trees.js';
 import { hashJ, noiseJ, ss } from '../noise.js';
-import { landJ, heightJ, slopeJ, sunTint, C, HILL, START } from './coast.js';
+import { landJ, heightJ, slopeJ, sunTint, C, HILL, START, KOPJE } from './coast.js';
+import { HW } from './stage.js';
 import { loadSkatePlants } from './skate-plants.js';
 import { rs } from './toon-water.js';
 
@@ -39,6 +40,9 @@ export async function createTrees(scene, sunDir) {
 
   // ---------- where everything stands ----------
   const byKind = new Map(), count = { trees: 0, bushes: 0, rocks: 0 };
+  // round things a car hits: trunks and rocks (bushes are driven through); radius in metres, top height above the ground
+  const solids = [];
+  const TRUNK = { baoA: 1.5, baoB: 1.5, baoC: 1.5, baoD: 1.1, acacia: 0.45, acaciaB: 0.45, acaciaC: 0.45 };
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), S3 = new THREE.Vector3();
   const add = (kind, x, y, z, sx, sy, tint, tilt = 0) => {
     if (kind === 'palm') kind = 'palm' + Math.floor(hashJ(x - 37, z + 21) * plants.palms.length);
@@ -47,6 +51,10 @@ export async function createTrees(scene, sunDir) {
     if (farOnly) kind = 'acacia';
     if (!byKind.has(kind)) byKind.set(kind, []);
     Q.setFromEuler(E.set((hashJ(x * 3.1, z) - 0.5) * tilt, hashJ(x, z * 1.7) * 6.283, (hashJ(z * 2.3, x) - 0.5) * tilt));
+    if (!farOnly) {
+      const r = kind.startsWith('rock') ? sx * 0.82 : kind.startsWith('palm') ? 0.3 * sx : TRUNK[kind] ? TRUNK[kind] * sx : 0;
+      if (r > 0.25) solids.push({ x, z, r, top: kind.startsWith('rock') ? sy * 0.9 + (y - heightJ(x, z)) : 8, rock: kind.startsWith('rock') });
+    }
     byKind.get(kind).push({ m: M.compose(V.set(x, y, z), Q, S3.set(sx, sy, sx)).clone(), tint, x, y, z, s: Math.max(sx, sy), farOnly });
   };
   const featuredPlants = [
@@ -56,7 +64,7 @@ export async function createTrees(scene, sunDir) {
     ['bush1', -377, -341, 0.95], ['bush0', -372, -343, 0.81], ['bush2', -339, -316, 0.93],
     ['bush1', -342, -318, 1.07], ['bush0', -306, -324, 0.86],
   ];
-  const clear = (x, z) => Math.hypot(x - START.x, z - START.z) < 12
+  const clear = (x, z) => Math.hypot(x - START.x, z - START.z) < 12 || landJ(x, z).lat < HW + 6
     || BAOBABS.some(([bx, bz]) => Math.hypot(x - bx, z - bz) < 7)
     || featuredPlants.some(([, px, pz]) => Math.hypot(x - px, z - pz) < 5);
   for (const [kind, x, z, size] of featuredPlants) {
@@ -148,6 +156,7 @@ export async function createTrees(scene, sunDir) {
   // rocks: at the foot of the headland and the stacks, on the lookout hill, at the south end of the beach
   let rs0 = 77; const rnd = () => (rs0 = (rs0 * 16807) % 2147483647) / 2147483647;
   const rock = (x, z, size, sink = 0.3) => {
+    if (landJ(x, z).lat < HW + 2.2 + size) return;
     const h = heightJ(x, z), g = 0.82 + rnd() * 0.3;
     add('rock' + Math.floor(rnd() * 3), x, h - size * sink, z, size, size * (0.7 + rnd() * 0.5), [g * 1.12, g * 0.95, g * 0.8], 0.7); count.rocks++;
   };
@@ -167,6 +176,12 @@ export async function createTrees(scene, sunDir) {
   for (let i = 0; i < 90; i++) {
     const x = -480 + rnd() * 960, z = -480 + rnd() * 960, o = landJ(x, z), d = o.d;
     if (d > 130 && heightJ(x, z) > 3) rock(x, z, 0.3 + rnd() * 0.8, 0.4);
+  }
+
+  // the kopje: rounded granite boulders piled on the dome, a few right at the road's edge
+  for (let i = 0; i < 140; i++) {
+    const a = rnd() * 6.283, r = Math.sqrt(rnd()) * 48, x = KOPJE[0] + Math.cos(a) * r, z = KOPJE[1] + Math.sin(a) * r;
+    rock(x, z, (1.2 + rnd() * rnd() * 3.6) * (1.2 - r / 80), 0.32);
   }
 
   // Boulder groups on the grass and along the shore: one big stone with a few smaller ones against it.
@@ -220,7 +235,7 @@ export async function createTrees(scene, sunDir) {
   const P = new THREE.Vector3();
   let lastOn = null;
   return {
-    ...count,
+    ...count, solids,
     update(camera, on) {
       camera.updateMatrixWorld();
       viewM.copy(camera.matrixWorld).invert().premultiply(camera.projectionMatrix);

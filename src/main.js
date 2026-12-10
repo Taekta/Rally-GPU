@@ -11,6 +11,8 @@ import { createAnimals } from './world/animals.js';
 import { createSky, HAZE } from './world/sky.js';
 import { createPlayer } from './player.js';
 import { createUI } from './ui.js';
+import { createRally } from './rally/rally.js';
+import { STAGE } from './world/coast.js';
 
 const S = Object.assign({ shadows: true, clouds: true, trees: true, grass: true, animals: true, aa: true, res: 2 },
   JSON.parse(localStorage.getItem('savannaSettings') || '{}'));
@@ -93,6 +95,21 @@ const ui = createUI(S, {
   onBench: () => startBench(),
 });
 const player = createPlayer(camera, renderer.domElement, ui);
+
+// ---------- rally mode: the Drive button (or V) puts a car on the stage; again to walk where the car stopped ----------
+const rally = createRally({ scene, camera, renderer, dom: renderer.domElement, sunDir: SUN, solids: trees.solids });
+const driveBtn = document.getElementById('driveBtn');
+function toggleDrive() {
+  if (rally.active) {
+    const at = rally.exit(); player.enabled = true;
+    if (at) player.place(at.x + Math.cos(at.h) * 2.5, at.z - Math.sin(at.h) * 2.5, undefined, at.h + Math.PI, -0.05, 'walk');
+    driveBtn.textContent = 'Drive';
+  } else { player.enabled = false; rally.enter(); driveBtn.textContent = 'Walk'; }
+  sun.shadow.needsUpdate = true;
+}
+driveBtn.addEventListener('click', toggleDrive);
+addEventListener('keydown', (e) => { if (e.code === 'KeyV' && !(e.target.closest && e.target.closest('input, textarea'))) toggleDrive(); });
+if (/[?&]drive/.test(location.search)) toggleDrive();
 ui.grassEditor(grass.controls, grass.defaults);
 
 function resize() {
@@ -103,6 +120,7 @@ function resize() {
   renderer.setPixelRatio(pr);
   renderer.setSize(w, h);
   camera.aspect = w / h; camera.fov = h > w ? 72 : 60; camera.updateProjectionMatrix();
+  if (typeof rally !== 'undefined') rally.setBaseFov(camera.fov);
 }
 addEventListener('resize', resize); resize();
 
@@ -132,16 +150,17 @@ function benchStep(dt, ms) {
 // ---------- loop ----------
 const shadowAt = new THREE.Vector2(1e9, 0); let shadowBox = 140;
 let last = performance.now(), frames = 0, acc = 0, lastStats = 0;
-window.__savanna = { camera, player, heightJ, scene, animals };
+window.__savanna = { camera, player, heightJ, scene, animals, rally, STAGE };
+window.__renderer = renderer;
 renderer.setAnimationLoop(() => {
   const now = performance.now(), ms = now - last; last = now;
   const dt = Math.min(ms / 1000, 1 / 20);
-  if (bench) benchStep(dt, ms); else player.update(dt);
+  if (bench) benchStep(dt, ms); else if (rally.active) rally.update(dt); else player.update(dt);
 
   // the haze moves back as the camera rises, so zooming out still shows the land
   { const up = Math.max(0, player.aboveGround); scene.fog.near = 90 + up * 1.5; scene.fog.far = 2600 + up * 3; }
   trees.update(camera, S.trees);
-  grass.update(camera, S.grass, now / 1000, { mode: player.mode, aboveGround: player.aboveGround });
+  grass.update(camera, S.grass, now / 1000, { mode: rally.active ? 'walk' : player.mode, aboveGround: player.aboveGround });
   animals.update(camera, S.animals, dt);
   sky.update(camera, now / 1000);
 
@@ -149,7 +168,8 @@ renderer.setAnimationLoop(() => {
   // redrawn when the camera has moved a little (trees do not move)
   const box = Math.min(520, 140 + Math.max(0, player.aboveGround) * 2.2), hop = Math.max(4, Math.round(box / 35));
   const sx = Math.round(camera.position.x / hop) * hop, sz = Math.round(camera.position.z / hop) * hop;
-  if (sx !== shadowAt.x || sz !== shadowAt.y || Math.abs(box - shadowBox) > shadowBox * 0.12) {
+  // while driving the car moves every frame, so its shadow is redrawn every frame
+  if (rally.active || sx !== shadowAt.x || sz !== shadowAt.y || Math.abs(box - shadowBox) > shadowBox * 0.12) {
     shadowAt.set(sx, sz); shadowBox = box;
     // The low sun stretches the box about twice as long on the ground, so its depth must grow with it: with a fixed
     // 800 m the far side of a big box (seen from the air) lay past the end and showed as a dark strip.
@@ -160,6 +180,7 @@ renderer.setAnimationLoop(() => {
     sun.target.updateMatrixWorld(); sun.shadow.needsUpdate = true;
   }
 
+  if (rally.active) rally.flush();   // new tyre marks into their picture before the ground reads it
   hideForDrawing();
   if (S.aa) pipeline.render(); else renderer.render(scene, camera);
   showAfterDrawing();
@@ -169,7 +190,8 @@ renderer.setAnimationLoop(() => {
     ui.stats(`<b>${(1000 / (acc / frames)).toFixed(0)} fps</b> &nbsp;${(acc / frames).toFixed(1)} ms<br>` +
       `${backendName} &nbsp;${renderer.domElement.width}x${renderer.domElement.height}<br>` +
       `Draw calls ${info.drawCalls} &nbsp;Triangles ${(info.triangles / 1000).toFixed(0)}k<br>` +
-      `Trees ${trees.trees}, bushes ${trees.bushes}, rocks ${trees.rocks}, animals ${animals.count}, grass ${S.grass ? 'WebGPU' : 'off'}`);
+      `Trees ${trees.trees}, bushes ${trees.bushes}, rocks ${trees.rocks}, animals ${animals.count}, grass ${S.grass ? 'WebGPU' : 'off'}<br>` +
+      `Rally stage ${(STAGE.L / 1000).toFixed(2)} km, ${STAGE.jumps.length} jumps`);
     frames = 0; acc = 0; lastStats = now;
   }
 });
