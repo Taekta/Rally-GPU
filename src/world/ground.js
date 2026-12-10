@@ -1,0 +1,202 @@
+// The ground: the detailed 1 km square as 64 pieces (2 m points, taken straight from the height
+// grid), plus one coarse sheet that carries the land on to the horizon. Sand, dune grass, savanna
+// grass and cliff rock are painted by the shader; the wash of the waves on the beach is our toon
+// water's (toon-water.js).
+import * as THREE from 'three/webgpu';
+import { Fn, If, attribute, positionWorld, normalWorld, normalWorldGeometry, normalViewGeometry, normalFlat, normalize, vec2, float, mix, smoothstep, max, exp, pow, length, fwidth, sin, floor, fract, time, vertexStage } from 'three/tsl';
+import { noiseT, fbmT } from '../noise.js';
+import { HALF, CELL, GN, CLIFF_DETAIL, Hg, Fg, Rg, SDg, shelterAt, landJ, heightJ, sampleGroundGrid, sunTint, C } from './coast.js';
+import { wNoise, rs, aaStep, foamLace, scallop, swashBase, toonSwash, shoreFoam, PALETTE } from './toon-water.js';
+
+export const SAND_HEX = '#f2e0b7';
+const PIECE = 64;   // cells per piece (128 m)
+
+// grid lines of the coarse outer sheet: every 64 m across the square, then wider and wider
+export const RING = (() => {
+  const l = [];
+  for (let x = -448; x <= 448; x += 64) l.push(x);
+  l.push(512); l.unshift(-512);
+  for (let s = 64, x = 512; x < 6000;) { s *= 1.3; x = Math.min(6000, x + s); l.push(x); l.unshift(-x); }
+  return l;
+})();
+
+function pieceGeometry(i0, j0) {
+  const x0 = -HALF + i0 * CELL, z0 = -HALF + j0 * CELL;
+  const fine = x0 >= CLIFF_DETAIL.minX && x0 + PIECE * CELL <= CLIFF_DETAIL.maxX
+    && z0 >= CLIFF_DETAIL.minZ && z0 + PIECE * CELL <= CLIFF_DETAIL.maxZ;
+  const step = fine ? CLIFF_DETAIL.step : CELL;
+  const count = PIECE * CELL / step;
+  const n = count + 1;
+  const pos = new Float32Array(n * n * 3), nor = new Float32Array(n * n * 3), gd = new Float32Array(n * n * 3), idx = [];
+  const hAt = (i, j) => Hg[Math.min(GN - 1, Math.max(0, j)) * GN + Math.min(GN - 1, Math.max(0, i))];
+  let any = false;
+  for (let b = 0, v = 0; b < n; b++) for (let a = 0; a < n; a++, v++) {
+    const x = x0 + a * step, z = z0 + b * step;
+    const i = i0 + a * step / CELL, j = j0 + b * step / CELL, k = j * GN + i;
+    const h = fine ? heightJ(x, z) : Hg[k];
+    const nx = fine ? heightJ(x - CELL, z) - heightJ(x + CELL, z) : hAt(i - 1, j) - hAt(i + 1, j);
+    const nz = fine ? heightJ(x, z - CELL) - heightJ(x, z + CELL) : hAt(i, j - 1) - hAt(i, j + 1);
+    const scale = Math.hypot(nx, 2 * CELL, nz);
+    pos.set([x, h, z], v * 3);
+    nor.set([nx / scale, 2 * CELL / scale, nz / scale], v * 3);
+    const sh = shelterAt(i, j);
+    const sd = fine ? sampleGroundGrid(SDg, x, z) : SDg[k];
+    const fresh = fine ? sampleGroundGrid(Fg, x, z) : Fg[k];
+    const stone = fine ? landJ(x, z).rock : Rg[k];
+    gd.set([sd + (-200 - sd) * sh, fresh, stone], v * 3);
+  }
+  for (let b = 0; b < count; b++) for (let a = 0; a < count; a++) {
+    const p = b * n + a, q = p + 1, r = p + n, s = r + 1;
+    // the sea is solid, so ground well under it is never seen
+    if (Math.max(pos[p * 3 + 1], pos[q * 3 + 1], pos[r * 3 + 1], pos[s * 3 + 1]) < -0.7) continue;
+    idx.push(p, r, q, q, r, s); any = true;
+  }
+  if (!any) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('gd', new THREE.BufferAttribute(gd, 3));
+  g.setIndex(idx);
+  g.computeBoundingSphere();
+  return g;
+}
+
+function ringGeometry() {
+  const L = RING, n = L.length, pos = new Float32Array(n * n * 3), nor = new Float32Array(n * n * 3), gd = new Float32Array(n * n * 3), idx = [];
+  for (let j = 0, v = 0; j < n; j++) for (let i = 0; i < n; i++, v++) {
+    const x = L[i], z = L[j], o = landJ(x, z), h = o.h, fresh = o.fresh, rock = o.rock;
+    const e = 6, nx = landJ(x - e, z).h - landJ(x + e, z).h, nz = landJ(x, z - e).h - landJ(x, z + e).h, l = Math.hypot(nx, 2 * e, nz);
+    // inside the square the sheet dips under the detailed ground
+    const m = Math.max(Math.abs(x), Math.abs(z)), drop = m <= 448 ? 8 : m <= 512 ? 1.5 : 0;
+    pos.set([x, h - drop, z], v * 3); nor.set([nx / l, 2 * e / l, nz / l], v * 3);
+    gd.set([h < 0 ? 200 : -200, fresh, rock], v * 3);
+  }
+  for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
+    if (Math.max(Math.abs(L[i]), Math.abs(L[i + 1]), Math.abs(L[j]), Math.abs(L[j + 1])) <= 448) continue;
+    const p = j * n + i, q = p + 1, r = p + n, s = r + 1;
+    if (Math.max(pos[p * 3 + 1], pos[q * 3 + 1], pos[r * 3 + 1], pos[s * 3 + 1]) < -1.5) continue;
+    idx.push(p, r, q, q, r, s);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('gd', new THREE.BufferAttribute(gd, 3));
+  g.setIndex(idx);
+  return g;
+}
+
+export function createGround(scene) {
+  const SAND = C(SAND_HEX), SAND2 = C('#e1c18e'), SHALLOW = C(PALETTE.shallow), FOAM = C('#f8ffff');
+  const mat = new THREE.MeshLambertNodeMaterial();
+  mat.normalNode = Fn(() => {
+    const grade = float(1).sub(normalWorldGeometry.y);
+    const stone = smoothstep(0.18, 0.42, attribute('gd', 'vec3').z);
+    const faceted = smoothstep(0.16, 0.44, grade).mul(stone).mul(0.12);
+    return normalize(mix(normalViewGeometry, normalFlat, faceted));
+  })();
+  const terBase = vertexStage(swashBase(positionWorld.xz, time));
+  mat.colorNode = Fn(() => {
+    const wp = positionWorld, P = wp.xz, y = wp.y, N = normalWorld, t = time;
+    const gd = attribute('gd', 'vec3'), sd = gd.x, fresh = gd.y, rockK = gd.z;
+    const px = fwidth(P.x).add(fwidth(P.y));
+    const near = float(1).sub(smoothstep(0.15, 1.2, px)), mid = float(1).sub(smoothstep(1.2, 9.0, px));
+    const n1 = noiseT(P.mul(0.05)), n2 = noiseT(P.mul(0.3).add(4.4)), n3 = noiseT(P.mul(0.012).add(9.0));
+
+    // sand: two soft tones, fine wind ripples close by
+    const sand = mix(SAND, SAND2, smoothstep(0.42, 0.62, noiseT(P.mul(0.022).add(3.0)))).toVar();
+    const ripple = sin(P.x.mul(3.8).add(P.y.mul(1.45)).add(n2.mul(8.5)).add(n1.mul(12)));
+    sand.mulAssign(ripple.mul(0.018).mul(near).mul(smoothstep(0.32, 0.7, n2)).add(1));
+    sand.assign(mix(sand, C('#d0ad78'), smoothstep(0.57, 0.83, n1).mul(0.20)));
+
+    // where plants start: sand below, patchy dune grass, then full cover
+    const g = y.add(n1.sub(0.5).mul(1.8)).add(n2.sub(0.5).mul(0.4));
+    const patch = noiseT(P.mul(0.11).add(7.0)).mul(0.7).add(noiseT(P.mul(0.4)).mul(0.3));
+    const grassK = aaStep(0.5, smoothstep(2.0, 5.2, g).mul(1.6).sub(0.3).add(patch.sub(0.5).mul(0.9)));
+
+    // grass colours: pale olive on the dunes, gold with yellow and olive patches inland, green by the lagoon
+    const coastal = mix(C('#bdac67'), C('#89994f'), smoothstep(0.35, 0.69, n1));
+    const gold = mix(C('#c99548'), C('#e1b45f'), smoothstep(0.32, 0.68, fbmT(P.div(180), 3))).toVar();
+    gold.assign(mix(gold, C('#e9c978'), smoothstep(0.6, 0.8, noiseT(P.div(420).add(3.3))).mul(0.8)));
+    gold.assign(mix(gold, C('#9d9d57'), smoothstep(0.66, 0.84, noiseT(P.div(260).add(9.1))).mul(0.55)));
+    // clear patches on the plain: red earth, pale straw, olive scrub
+    // The earth patch is turned and bent first, so its edges wander instead of running dead straight
+    // north-south or east-west (owner 2026-12-09: a ruler-straight bare strip in the grass). grass.js copies this.
+    const bend = vec2(noiseT(P.div(19).add(vec2(40.0, 3.0))), noiseT(P.div(19).add(vec2(-7.0, 50.0)))).sub(0.5).mul(30.0);
+    const PE = vec2(P.x.mul(0.8).sub(P.y.mul(0.6)), P.x.mul(0.6).add(P.y.mul(0.8))).add(bend);
+    const earth = smoothstep(0.60, 0.635, noiseT(PE.div(46).add(11.0)).mul(0.75).add(noiseT(P.div(9).add(2.0)).mul(0.25)));
+    const straw = smoothstep(0.61, 0.645, noiseT(P.div(70).add(21.0)).mul(0.8).add(noiseT(P.div(13).add(5.0)).mul(0.2)));
+    const scrub = smoothstep(0.63, 0.665, noiseT(P.div(30).add(31.0)).mul(0.75).add(noiseT(P.div(7).add(8.0)).mul(0.25)));
+    gold.assign(mix(gold, C('#f1d98f'), straw.mul(0.6)));
+    gold.assign(mix(gold, C('#a9a251'), scrub.mul(0.6)));
+    gold.assign(mix(gold, C('#c4844c'), earth.mul(0.6)));
+    const grass = mix(coastal, gold, smoothstep(4.0, 10.0, y.add(n3.sub(0.5).mul(7.0)))).toVar();
+    grass.assign(mix(grass, C('#6d914f'), smoothstep(0.15, 0.7, fresh.add(n1.sub(0.5).mul(0.3))).mul(0.9)));
+    // combed strokes in the grass, fading with distance
+    const q = vec2(P.x.mul(0.93).add(P.y.mul(0.37)), P.y.mul(0.93).sub(P.x.mul(0.37)));
+    grass.mulAssign(noiseT(vec2(q.x.div(0.7), q.y.div(3.2))).sub(0.5).mul(near).add(noiseT(vec2(q.x.div(5.0), q.y.div(24.0))).sub(0.5).mul(mid)).mul(0.2).add(1.0));
+    const dry = smoothstep(0.54, 0.77, patch.add(n3.sub(0.5).mul(0.36))).mul(float(1).sub(fresh.mul(0.8)));
+    grass.assign(mix(grass, C('#c6a66d'), dry.mul(0.30)));
+    const alb = mix(sand, grass, grassK).toVar();
+
+    // Flat faces reveal individual slabs. Only the top of each shelf carries
+    // gold ground cover, and the narrow wet strip stays dark at the water.
+    const steep = float(1).sub(normalWorldGeometry.y);
+    const exposed = smoothstep(0.17, 0.53, steep);
+    const cliffShore = rs(-127, -130, P.x).mul(rs(-255, -258, P.y)).mul(smoothstep(0.13, 0.24, rockK));
+    const cliffFace = smoothstep(0.27, 0.64, rockK);
+    const rock = mix(max(exposed, smoothstep(0.56, 0.93, rockK)), cliffFace, cliffShore);
+    const soilOnShelf = cliffShore.mul(float(1).sub(cliffFace)).mul(smoothstep(4.5, 8, y));
+    const goldShelf = mix(C('#bd9747'), C('#eac570'), smoothstep(0.28, 0.70, n2.mul(0.6).add(n1.mul(0.40))));
+    alb.assign(mix(alb, goldShelf, soilOnShelf));
+    If(rock.greaterThan(0.005), () => {
+      const grain = noiseT(vec2(P.x.mul(0.10).add(P.y.mul(0.15)).add(y.mul(0.046)), y.mul(0.106).add(P.y.mul(0.024))));
+      const breakUp = smoothstep(0.28, 0.61, n2);
+      const cleavage = rs(0.33, 0.19, grain).mul(exposed).mul(breakUp);
+      const mineral = noiseT(vec2(P.x.mul(0.057).add(y.mul(0.097)), P.y.mul(0.075).sub(y.mul(0.047))));
+      const slab = mix(C('#96705a'), C('#ba936f'), smoothstep(0.30, 0.63, mineral));
+      const faceLight = N.x.mul(-0.64).add(N.z.mul(0.55)).add(N.y.mul(0.42));
+      const tone = smoothstep(0.10, 0.27, faceLight).mul(0.33).add(smoothstep(0.54, 0.70, faceLight).mul(0.26)).add(0.34);
+      const warm = mix(C('#79614f'), slab, tone);
+      // rock layers: level bands of lighter and darker stone with a dark crease under each
+      const bed = y.add(n1.sub(0.5).mul(1.6)).add(n3.sub(0.5).mul(3.0)).div(2.3);
+      const bedTone = noiseT(vec2(floor(bed).mul(7.31), 3.7));
+      const crease = float(1).sub(smoothstep(0.0, 0.13, fract(bed)));
+      const banded = mix(C('#a8703f'), C('#dba264'), smoothstep(0.3, 0.7, bedTone)).mul(tone.mul(0.9).add(0.45)).mul(float(1).sub(crease.mul(0.3)));
+      const worn = mix(warm.mul(float(1).sub(cleavage.mul(0.20))), banded, exposed.mul(0.85));
+      const cap = mix(worn, C('#d0aa7b'), smoothstep(0.65, 0.96, N.y).mul(breakUp).mul(0.62));
+      const wet = rs(2.4, 0.08, y.add(n2.sub(0.5).mul(0.7))).mul(0.86);
+      alb.assign(mix(alb, mix(cap, C('#6c5746'), wet), rock));
+    });
+
+    const col = alb.toVar();
+    // the wash of the waves, only on the low beach
+    If(y.lessThan(1.4), () => {
+      const slope = length(N.xz).div(max(N.y, 0.05));
+      const sw = toonSwash(P, y, sd, slope, t, terBase);
+      const wetAlb = alb.mul(mix(1.0, 0.8, smoothstep(0.2, 0.6, max(sw.z, rs(0.2, -0.3, y)))));   // wet sand band
+      const b = sw.x.add(scallop(P, 0.9).sub(0.5).mul(0.5).mul(sw.y));
+      const fb = fwidth(b);
+      const sheet = smoothstep(fb.add(0.6).negate(), fb.add(1.2), b);
+      const frontW = mix(0.12, 0.55, sw.y);
+      const front = exp(pow(b.sub(0.15).div(frontW.add(0.35).add(fb)), 2.0).negate()).mul(sheet).mul(sw.y)
+        .mul(mix(0.2, 1.0, smoothstep(0.25, 0.65, wNoise(P.mul(0.18).add(vec2(t.mul(0.1), 0))))));
+      const shadow = float(1).sub(sheet).mul(smoothstep(-0.9, 0.0, b)).mul(sw.y);
+      col.assign(wetAlb.mul(float(1).sub(shadow.mul(0.22))));
+      col.assign(mix(col, SHALLOW, sheet.mul(smoothstep(-0.5, 2.0, b)).mul(mix(0.12, 0.25, sw.y))));
+      const lace = foamLace(P, sheet.mul(mix(0.15, 0.6, exp(max(b, 0.0).div(-3.0)))).mul(mix(0.5, 1.0, sw.y)).mul(shoreFoam), t);
+      col.assign(mix(col, mix(col, FOAM, 0.7), lace.mul(sheet).mul(smoothstep(-0.4, 1.6, b))));
+      col.assign(mix(col, FOAM, front.mul(shoreFoam)));
+    });
+    return col.mul(sunTint(P)).mul(1.3);   // lifted: the lamp model alone leaves sand and grass dull
+  })();
+
+  let pieces = 0;
+  for (let j0 = 0; j0 < GN - 1; j0 += PIECE) for (let i0 = 0; i0 < GN - 1; i0 += PIECE) {
+    const g = pieceGeometry(i0, j0); if (!g) continue;
+    const m = new THREE.Mesh(g, mat); m.name = 'ground'; m.receiveShadow = true; scene.add(m); pieces++;
+  }
+  const ring = new THREE.Mesh(ringGeometry(), mat);
+  ring.name = 'ground-far'; ring.frustumCulled = false; ring.receiveShadow = true;
+  scene.add(ring);
+  return { pieces };
+}

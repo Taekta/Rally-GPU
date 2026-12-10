@@ -1,0 +1,232 @@
+[
+ {
+  "id": "bus",
+  "name": "School Bus",
+  "file": "cars/bus.glb",
+  "tris": 40486,
+  "MB": 1.54,
+  "credit": "School bus / shkatulochka (https://sketchfab.com/kycokcaxara) / CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+  "cls": "Fun",
+  "kind": "Truck"
+ },
+ {
+  "id": "ariel",
+  "name": "Ariel Coupe Rally",
+  "file": "cars/ariel.glb",
+  "tris": 40502,
+  "MB": 1.24,
+  "credit": "Ariel_coupe rally / orcha (https://sketchfab.com/gandoplyas) / CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+  "cls": "Rally",
+  "kind": "Car"
+ },
+ {
+  "id": "lancer",
+  "name": "Lancer Evo VI",
+  "file": "cars/lancer.glb",
+  "tris": 36105,
+  "MB": 1.26,
+  "credit": "Mitsubishi Lancer Evo VI Rally / Mateusz Woliński (https://sketchfab.com/jeandiz) / CC-BY-NC-4.0 (http://creativecommons.org/licenses/by-nc/4.0/)",
+  "cls": "Rally",
+  "kind": "Car"
+ },
+ {
+  "id": "stratos",
+  "name": "Lancia Stratos",
+  "file": "cars/stratos.glb",
+  "tris": 35963,
+  "MB": 1.74,
+  "credit": "Lancia Stratos HF - Rally - Alitalia Livery / James Slater (https://sketchfab.com/JamesSlater) / CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+  "cls": "Classics",
+  "kind": "Car"
+ },
+ {
+  "id": "skyline",
+  "name": "Skyline GT500",
+  "file": "cars/skyline.glb",
+  "tris": 46058,
+  "MB": 2.19,
+  "credit": "Nissan Skyline GT500 | www.vecarz.com / vecarz (https://sketchfab.com/heynic) / CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+  "cls": "Track",
+  "kind": "Car"
+ },
+ {
+  "id": "astra",
+  "name": "Astra V8 DTM",
+  "file": "cars/astra.glb",
+  "tris": 46972,
+  "MB": 2.53,
+  "credit": "2003 Opel Astra V8 Coupe DTM / Dave Love SketchFab (https://sketchfab.com/Tyler_Dave) / CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+  "cls": "Track",
+  "kind": "Car"
+ },
+ {
+  "id": "impreza",
+  "name": "Subaru Impreza",
+  "file": "cars/impreza.glb",
+  "tris": 41082,
+  "MB": 2.27,
+  "credit": "Subaru Impreza / Mateusz Woliński (https://sketchfab.com/jeandiz) / CC-BY-NC-4.0 (http://creativecommons.org/licenses/by-nc/4.0/)",
+  "cls": "Rally",
+  "kind": "Car"
+ },
+ {
+  "id": "tacoma",
+  "name": "Tacoma Baja",
+  "file": "cars/tacoma.glb",
+  "tris": 90537,
+  "MB": 2.93,
+  "credit": "Toyota Tacoma Baja Truck / DRIVER-FIRE (https://sketchfab.com/DRIVER-FIRE) / CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+  "cls": "Off-road",
+  "kind": "Truck"
+ },
+ {
+  "id": "maz",
+  "name": "MAZ 6440RR",
+  "file": "cars/maz.glb",
+  "tris": 78199,
+  "MB": 6.82,
+  "credit": "MAZ-6440RR Dakar / Kevin Love SketchFab (https://sketchfab.com/Tyler_Kevin) / CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+  "cls": "Off-road",
+  "kind": "Truck"
+ },
+ {
+  "id": "vaz",
+  "name": "VAZ 2108 Rally",
+  "file": "cars/vaz.glb",
+  "tris": 47418,
+  "MB": 4.06,
+  "credit": "VAZ-2108 Rally / matthew0451 (https://sketchfab.com/matthew0451) / CC-BY-NC-4.0 (http://creativecommons.org/licenses/by-nc/4.0/)",
+  "cls": "Rally",
+  "kind": "Car"
+ },
+ {
+  "id": "baja",
+  "name": "Baja Buggy",
+  "file": "cars/baja.glb",
+  "tris": 58026,
+  "MB": 4.37,
+  "credit": "Baja / Leandro.Gomes (https://sketchfab.com/Leandro.Gomes) / CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+  "cls": "Off-road",
+  "kind": "Car"
+ },
+ {
+  "id": "defender90",
+  "name": "Land Rover Defender 90",
+  "file": "cars/defender90.glb",
+  "tris": 35998,
+  "MB": 1.56,
+  "credit": "land rover defender 90 / amogusstrikesback2 (https://sketchfab.com/amogusstrikesback2) / CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+  "cls": "Off-road",
+  "kind": "Truck"
+ },
+ {
+  "id": "colorado",
+  "name": "Chevrolet Colorado Z71",
+  "file": "cars/colorado.glb",
+  "tris": 36745,
+  "MB": 1.36,
+  "credit": "chevrolet colorado z71 crew cab / amogusstrikesback2 (https://sketchfab.com/amogusstrikesback2) / CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+  "cls": "Off-road",
+  "kind": "Truck"
+ },
+ {
+  "id": "gmck",
+  "name": "GMC K-2500",
+  "file": "cars/gmck.glb",
+  "tris": 25365,
+  "MB": 1.12,
+  "credit": "gmc k-2500 / amogusstrikesback2 (https://sketchfab.com/amogusstrikesback2) / CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+  "cls": "Off-road",
+  "kind": "Truck"
+ },
+ {
+  "id": "smgbuggy",
+  "name": "SMG Dakar Buggy",
+  "file": "cars/smgbuggy.glb",
+  "tris": 36008,
+  "MB": 1.48,
+  "credit": "smg buggy dakar / amogusstrikesback2 (https://sketchfab.com/amogusstrikesback2) / CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+  "cls": "Off-road",
+  "kind": "Car"
+ },
+ {
+  "id": "sintura",
+  "name": "Sintura S99",
+  "file": "cars/sintura.glb",
+  "tris": 10409,
+  "MB": 0.5,
+  "credit": "1999 Sintura S99 / Dave Love SketchFab (https://sketchfab.com/Tyler_Dave) / CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+  "cls": "Track",
+  "kind": "Car"
+ },
+ {
+  "id": "impreza02",
+  "name": "Impreza WRX STI 2002",
+  "file": "cars/impreza02.glb",
+  "tris": 10492,
+  "MB": 0.52,
+  "credit": "2002 Subaru Impreza WRX STi Extreme / SIU Car Garage (https://sketchfab.com/Game_mode) / CC-BY-NC-4.0 (http://creativecommons.org/licenses/by-nc/4.0/)",
+  "cls": "Rally",
+  "kind": "Car"
+ },
+ {
+  "id": "dirt2imp",
+  "name": "Impreza Spec-C Dirt 2",
+  "file": "cars/dirt2imp.glb",
+  "tris": 28956,
+  "MB": 2.21,
+  "credit": "[Dirt 2] Subaru Impreza WRX STI Spec-C / VuckyZ (https://sketchfab.com/VuckyZ123) / CC-BY-NC-SA-4.0 (http://creativecommons.org/licenses/by-nc-sa/4.0/)",
+  "cls": "Rally",
+  "kind": "Car"
+ },
+ {
+  "id": "elcamino",
+  "name": "El Camino Monster Truck",
+  "file": "cars/elcamino.glb",
+  "tris": 36412,
+  "MB": 1.49,
+  "credit": "1980 chevrolet el camino gen 5 monster truck / amogusstrikesback2 (https://sketchfab.com/amogusstrikesback2) / CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+  "cls": "Fun",
+  "kind": "Truck"
+ },
+ {
+  "id": "hummerh1",
+  "name": "Hummer H1 Monster Truck",
+  "file": "cars/hummerh1.glb",
+  "tris": 36010,
+  "MB": 1.4,
+  "credit": "hummer h1 monster truck / amogusstrikesback2 (https://sketchfab.com/amogusstrikesback2) / CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+  "cls": "Fun",
+  "kind": "Truck"
+ },
+ {
+  "id": "belair",
+  "name": "Bel Air Monster Truck",
+  "file": "cars/belair.glb",
+  "tris": 34540,
+  "MB": 1.47,
+  "credit": "chevrolet bel air monster truck / amogusstrikesback2 (https://sketchfab.com/amogusstrikesback2) / CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+  "cls": "Fun",
+  "kind": "Car"
+ },
+ {
+  "id": "hoonicorn",
+  "name": "Hoonicorn",
+  "file": "cars/hoonicorn.glb",
+  "tris": 72263,
+  "MB": 2.64,
+  "credit": "Hoonicorn Ken Block / VTX (https://sketchfab.com/VTX_car) / CC-BY-NC-SA-4.0 (http://creativecommons.org/licenses/by-nc-sa/4.0/)",
+  "cls": "Fun",
+  "kind": "Car"
+ },
+ {
+  "id": "hoonicorn_toon",
+  "name": "Hoonicorn Cartoon",
+  "file": "cars/hoonicorn_toon.glb",
+  "tris": 102967,
+  "MB": 3.49,
+  "credit": "Cartoon Hoonicorn V2 Rigged Blender 3.2+ / RocketGT (https://sketchfab.com/RocketBunnyGT) / CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+  "cls": "Fun",
+  "kind": "Car"
+ }
+]

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#b4b5b6">
+<title>Savanna World</title>
+<link rel="stylesheet" href="./src/style.css">
+</head>
+<body>
+<div id="stats">Loading the savanna...</div>
+<div id="topRight">
+  <button id="modeBtn" class="pill">Fly</button>
+  <button id="settingsBtn" class="pill" aria-expanded="false" aria-controls="settings">Settings</button>
+</div>
+<div id="settings" role="dialog" aria-label="Settings">
+  <div class="row" data-key="shadows" role="switch" aria-checked="true"><span>Tree shadows</span><span class="toggle"></span></div>
+  <div class="row" data-key="clouds" role="switch" aria-checked="true"><span>Moving cloud shadows</span><span class="toggle"></span></div>
+  <div class="row" data-key="trees" role="switch" aria-checked="true"><span>Trees and bushes</span><span class="toggle"></span></div>
+  <div class="row" data-key="animals" role="switch" aria-checked="true"><span>Animals</span><span class="toggle"></span></div>
+  <div class="row" data-key="grass" role="switch" aria-checked="true"><span>Grass blades</span><span class="toggle"></span></div>
+  <div class="row" data-key="aa" role="switch" aria-checked="true"><span>Edge smoothing<small>SMAA</small></span><span class="toggle"></span></div>
+  <div class="row static"><span>Sharpness</span>
+    <span class="seg" id="resSeg"><button data-v="2">Full</button><button data-v="3">FHD</button><button data-v="4">Native</button></span></div>
+  <div class="row" id="grassEdBtn" role="button"><span>Grass editor<small>Size, density, wind, colours</small></span><span class="chev">Open</span></div>
+  <div class="divider"></div>
+  <div class="help">Debug: tap to hide or show (resets on reload)</div>
+  <div class="chips" id="debugShow"><button data-k="grass" class="on">Grass</button><button data-k="rocks" class="on">Rocks</button><button data-k="water" class="on">Water</button><button data-k="animals" class="on">Animals</button><button data-k="trees" class="on">Trees</button><button data-k="bushes" class="on">Bushes</button></div>
+  <div class="divider"></div>
+  <button class="bench" id="benchBtn">Run speed test</button>
+  <div id="benchOut"></div>
+  <div class="divider"></div>
+  <div class="help">Walk: W A S D or the stick to move, drag to look, Shift to run, Space to jump.<br>Fly (the Fly button, F, or scroll / pinch out): drag to look around, W A S D or the stick to move where you look, E / Space up, Q / C down, Shift much faster, wheel or pinch zooms in and out. It moves faster the higher you are. Walk drops you where you are.</div>
+</div>
+<div id="grassEd" role="dialog" aria-label="Grass editor">
+  <div class="edHead"><b>Grass</b><span class="edBtns"><button id="grassReset">Reset</button><button id="grassClose">Done</button></span></div>
+  <div class="edTabs" id="grassTabs"></div>
+  <div id="grassRows"></div>
+</div>
+<div id="stick"><div id="knob"></div></div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

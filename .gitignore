@@ -1,0 +1,8 @@
+﻿node_modules/
+dist/
+.claude/
+HANDOFF.md
+CLAUDE.md
+AGENTS.md
+GEMINI.md
+*.log

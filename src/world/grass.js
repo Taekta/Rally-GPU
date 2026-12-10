@@ -1,0 +1,670 @@
+// Cloned directly from E:\Z REA\Gemini (threenames.dev/demos/grasslands) with owner permission for personal project use.
+// WebGPU compute + indirect draw grass adapted only to sample Savanna World's terrain texture, cloud shadows, and fog/sun.
+import * as THREE from 'three/webgpu';
+import {
+  Fn, If, atomicAdd, atomicLoad, atomicStore, cameraPosition, float, floor, fract,
+  instancedArray, instanceIndex, ivec2, mat3, mix, mod, positionWorld, smoothstep,
+  step, storage, texture, time, uint, uniform, varying, vec2, vec3, vec4, vertexIndex,
+  instancedBufferAttribute, positionLocal, uv, frontFacing, positionGeometry,
+} from 'three/tsl';
+import { noiseJ, ss } from '../noise.js';
+import { HALF, SDg, cloudShadowT, heightJ, landJ, sampleGroundGrid, slopeJ } from './coast.js';
+import { HAZE } from './sky.js';
+
+const TERRAIN_SPAN = 1280; // covers [-640, +640] m around coast center
+const TERRAIN_HALF = TERRAIN_SPAN / 2;
+const TERRAIN_RES = 512;
+const TOON_BASE = new THREE.Vector3(0.74, 0.80, 0.84); // overall brightness of the toon blades, pulled off orange toward straw
+const TOON_TINT = uniform(TOON_BASE.clone()); // the grass editor's Brightness scales this
+
+// grass cover at one spot (h, cover 0..1, fresh 0..1); used by the blade texture and the far billboard cards
+function grassCoverJ(wx, wz) {
+  const info = landJ(wx, wz);
+  const h = heightJ(wx, wz);
+  const n1 = noiseJ(wx * 0.05, wz * 0.05);
+  const n2 = noiseJ(wx * 0.3 + 4.4, wz * 0.3 + 4.4);
+  const g = h + (n1 - 0.5) * 1.8 + (n2 - 0.5) * 0.4;
+  const patch = noiseJ(wx * 0.11 + 7.0, wz * 0.11 + 7.0) * 0.7 + noiseJ(wx * 0.4, wz * 0.4) * 0.3;
+  const mask = ss(2.0, 5.2, g) * 1.6 - 0.3 + (patch - 0.5) * 0.9;
+  let cover = ss(0.52, 0.66, mask);
+  if (h < 1.65 || info.rock > 0.14 || slopeJ(wx, wz) > 0.44) cover = 0;
+  if (wx >= -HALF && wx <= HALF && wz >= -HALF && wz <= HALF) {
+    if (sampleGroundGrid(SDg, wx, wz) > -1.0) cover = 0;
+  }
+  const ex = wx * 0.8 - wz * 0.6 + (noiseJ(wx / 19 + 40.0, wz / 19 + 3.0) - 0.5) * 30.0;
+  const ez = wx * 0.6 + wz * 0.8 + (noiseJ(wx / 19 - 7.0, wz / 19 + 50.0) - 0.5) * 30.0;
+  const earth = ss(0.60, 0.635, noiseJ(ex / 46 + 11.0, ez / 46 + 11.0) * 0.75 + noiseJ(wx / 9 + 2.0, wz / 9 + 2.0) * 0.25);
+  cover *= 1 - earth * 0.88;
+  return [h, cover, info.fresh];
+}
+
+function buildTerrainTexture() {
+  const data = new Uint16Array(TERRAIN_RES * TERRAIN_RES * 4);
+  const stepM = TERRAIN_SPAN / TERRAIN_RES;
+  const toHalf = THREE.DataUtils.toHalfFloat;
+
+  for (let iz = 0; iz < TERRAIN_RES; iz++) {
+    const wz = -TERRAIN_HALF + (iz + 0.5) * stepM;
+    for (let ix = 0; ix < TERRAIN_RES; ix++) {
+      const wx = -TERRAIN_HALF + (ix + 0.5) * stepM;
+      const [h, cover, fresh] = grassCoverJ(wx, wz);
+
+      const idx = (iz * TERRAIN_RES + ix) * 4;
+      data[idx] = toHalf(h);
+      data[idx + 1] = toHalf(cover);
+      data[idx + 2] = toHalf(fresh);
+      data[idx + 3] = toHalf(ss(4.0, 10.0, h));
+    }
+  }
+
+  const tex = new THREE.DataTexture(data, TERRAIN_RES, TERRAIN_RES, THREE.RGBAFormat, THREE.HalfFloatType);
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// Cloned math and noise helpers from world-D8CWJsbR.js
+const WN = Fn(([e, t]) => e.pow(t));
+const GN = Fn(([e, t]) => float(1).sub(float(1).sub(e).pow(t)));
+const KN = Fn(([e, t, n, r, i]) => mix(r, i, e.sub(t).div(n.sub(t))));
+const qN = Fn(([e, t, n]) => t.sub(n).div(t.sub(e)).clamp(0, 1));
+
+const JN = Fn(([e]) => {
+  const t = e.cos(), n = e.sin();
+  return mat3(1, 0, 0, 0, t, n.negate(), 0, n, t);
+});
+const YN = Fn(([e]) => {
+  const t = e.cos(), n = e.sin();
+  return mat3(t, 0, n, 0, 1, 0, n.negate(), 0, t);
+});
+const XN = Fn(([e, t]) => {
+  const n = e.normalize(), r = t.sin(), i = t.cos(), a = float(1).sub(i), o = n.x, s = n.y, c = n.z;
+  return mat3(
+    a.mul(o).mul(o).add(i), a.mul(o).mul(s).sub(c.mul(r)), a.mul(c).mul(o).add(s.mul(r)),
+    a.mul(o).mul(s).add(c.mul(r)), a.mul(s).mul(s).add(i), a.mul(s).mul(c).sub(o.mul(r)),
+    a.mul(c).mul(o).sub(s.mul(r)), a.mul(s).mul(c).add(o.mul(r)), a.mul(c).mul(c).add(i),
+  );
+});
+
+const ZN = Fn(([e]) => e.dot(vec2(127.1, 311.7)).sin().mul(43758.5453).fract());
+const QN = Fn(([e]) => {
+  const t = vec3(e.x, e.y, e.x).mul(0.1031).fract().toVar();
+  t.addAssign(t.dot(vec3(t.y, t.z, t.x).add(33.33)));
+  return t.x.add(t.y).mul(t.z).fract();
+});
+const $N = Fn(([e]) => vec2(e.dot(vec2(127.1, 311.7)), e.dot(vec2(269.5, 183.3))).sin().mul(43758.5453).fract());
+const eP = Fn(([e]) => vec4(
+  e.dot(vec2(127.1, 311.7)), e.dot(vec2(269.5, 183.3)),
+  e.dot(vec2(113.5, 271.9)), e.dot(vec2(246.1, 124.6)),
+).sin().mul(43758.5453).fract());
+const tP = Fn(([e]) => {
+  const t = e.floor(), n = smoothstep(0, 1, e.fract());
+  const r = ZN(t.add(vec2(0, 0))), i = ZN(t.add(vec2(1, 0)));
+  const a = ZN(t.add(vec2(0, 1))), o = ZN(t.add(vec2(1, 1)));
+  return mix(mix(r, i, n.x), mix(a, o, n.x), n.y).mul(2).sub(1);
+});
+const nP = Fn(([e]) => {
+  const t = vec2(0.3183099, 0.3678794), n = e.mul(t).add(t.yx), r = n.x.mul(n.y).mul(n.x.add(n.y)).fract();
+  return t.mul(16).mul(r).fract().mul(2).sub(1);
+});
+const rP = Fn(([e]) => {
+  const t = e.floor(), n = e.fract(), r = n.mul(n).mul(n).mul(n.mul(n.mul(6).sub(15)).add(10));
+  const i = nP(t.add(vec2(0, 0))).dot(n.sub(vec2(0, 0)));
+  const a = nP(t.add(vec2(1, 0))).dot(n.sub(vec2(1, 0)));
+  const o = nP(t.add(vec2(0, 1))).dot(n.sub(vec2(0, 1)));
+  const s = nP(t.add(vec2(1, 1))).dot(n.sub(vec2(1, 1)));
+  return mix(mix(i, a, r.x), mix(o, s, r.x), r.y);
+});
+const iP = Fn(([e]) => {
+  const t = rP(e).mul(0.5), n = e.mul(2.02).add(vec2(11.3, 7.7));
+  const r = rP(n).mul(0.25), i = rP(n.mul(2.02).add(vec2(11.3, 7.7))).mul(0.125);
+  return t.add(r).add(i).div(0.875);
+});
+
+// Exact PBR Neutral tonemapper + saturation/contrast from world-D8CWJsbR.js (BN / UN)
+const BN = (e) => {
+  const t = 0.76, n = 0.24;
+  const r = e.x.min(e.y).min(e.z);
+  const i = r.lessThan(0.08).select(r.sub(r.mul(r).mul(6.25)), float(0.04));
+  const a = e.sub(i);
+  const o = a.x.max(a.y).max(a.z).max(1e-6);
+  const s = float(1).sub(float(n * n).div(o.add(n - t)));
+  const c = a.mul(s.div(o));
+  const l = float(1).sub(float(1).div(o.sub(s).mul(0.15).add(1)));
+  return o.lessThan(t).select(a, mix(c, vec3(s), l)).clamp(0, 1);
+};
+
+export function createGrass(scene, renderer, sunDir, { maxStorageBytes = 268435456 } = {}) {
+  const terrainTex = buildTerrainTexture();
+  const sampleTerrain = (xz) => texture(terrainTex, xz.add(TERRAIN_HALF).div(TERRAIN_SPAN));
+  const YF = (xz) => sampleTerrain(xz).x;
+
+  // Optimised 2026-12-09 (owner: "max optimized, lod, instanced, same material, culling"). Placement grid in three
+  // rings: the original fine spacing (400 m / 2976) to 45 m, 2x coarser to 110 m, 4x coarser to the reach edge.
+  // Coarser rings keep every cell a thinning would have kept and make blades a little wider (sqrt of the missing share).
+  // 1.8 M placement threads instead of 8.9 M, and the placement only runs when the camera or a setting changes.
+  const N0 = 400 / 2976;
+  const RINGS = [
+    { sp: N0, inner: 0, outer: 45, frac: 1 },
+    { sp: N0 * 2, inner: 45, outer: 110, frac: 0.25 },
+    { sp: N0 * 4, inner: 110, outer: 216, frac: 0.0625 },
+  ];
+  for (const R of RINGS) { R.T = Math.ceil((2 * R.outer) / R.sp); R.gx = uniform(0); R.gz = uniform(0); }
+  // Blade list sizes (each blade = 3 vec4 = 48 bytes): 0.4 M near + 0.9 M far = 62 MB (was 8.9 M x 64 bytes = 567 MB).
+  const NEAR_CAP = 400000, FAR_CAP = 900000, r = NEAR_CAP + FAR_CAP;
+  void maxStorageBytes;
+
+  const o = uniform(1.5); // grassDensity
+  const s = uniform(new THREE.Vector2());
+  const c = uniform(0);
+  const l = uniform(new THREE.Matrix4());
+
+  // Exact Z parameters from world-D8CWJsbR.js (grassHeight, grassWidth, clumps, splits, wind, glint)
+  const oN = uniform(0);
+  const sN = uniform(1.22); // windStrength
+  const cN = uniform(200);  // grassDistance
+  const lN = uniform(0.3);  // glint
+  const fN = uniform(0.9);  // grassHeight
+  const pN = uniform(0.12); // grassWidth
+  const mN = uniform(0.85); // grassWidthVar
+  const hN = uniform(0.56); // grassHeightVar
+  const gN = uniform(1);    // densityProp
+  const _N = uniform(0.7);  // grassSplits
+  const vN = uniform(1.2);  // clumpSize
+  const yN = uniform(1.75); // clumpHeight
+  const bN = uniform(0.5);  // clumpFacing
+  const xN = uniform(0.24); // clumpPull
+  const SN = uniform(0.35); // scatter
+  const CN = uniform(1);    // oldify
+  const wN = uniform(6);    // oldSize
+
+  // Player wake uniforms (inactive when flying)
+  const TN = uniform(new THREE.Vector3());
+  const EN = uniform(0);
+  const ON = uniform(0);
+  const kN = uniform(1);
+  const AN = uniform(1);
+
+  // Savanna World sun, sky, fog, and biome-matched blade palettes
+  const gM = uniform(sunDir.clone());
+  const IM = uniform(new THREE.Color('#ffe6b8'));
+  const LM = uniform(new THREE.Color('#2aa2ee'));
+  const RM = uniform(new THREE.Color(HAZE));
+  const WM = uniform(new THREE.Color(HAZE));
+  const GM = uniform(90);
+  const KM = uniform(2600);
+  const JM = uniform(1.35);
+  const YM = uniform(1.12);
+  const XM = uniform(1.0);
+
+  // Savanna golden-olive grass + lush green lagoon grass (exact grasslands green near lagoon)
+  const savBase = uniform(new THREE.Color('#5a4e1c'));
+  const savTip = uniform(new THREE.Color('#deb95b'));
+  const savLo = uniform(new THREE.Color('#6a6630'));
+  const lagBase = uniform(new THREE.Color('#1a4309'));
+  const lagTip = uniform(new THREE.Color('#9ab36b'));
+  const lagLo = uniform(new THREE.Color('#2f580e'));
+  const shadeTone = uniform(new THREE.Vector3(0.61, 0.66, 0.85)); // blue-leaning shadow step (grass editor: Shadow depth)
+
+  const UN = Fn(([col]) => {
+    const t0 = BN(col);
+    const lum = t0.dot(vec3(0.2126, 0.7152, 0.0722));
+    return mix(vec3(lum, lum, lum), t0, YM).sub(0.5).mul(XM).add(0.5).clamp(0, 1);
+  });
+
+  // Terrain shadow only (worked out at placement); the moving cloud shadow is added per blade in the vertex stage
+  const XF = Fn(([pos]) => {
+    const shade = float(1).toVar();
+    const rayY = pos.y.add(0.15);
+    for (let stepIdx = 1; stepIdx <= 6; stepIdx++) {
+      const dist = float(stepIdx / 6).mul(30);
+      const sy = rayY.add(gM.y.mul(dist));
+      const th = YF(vec2(pos.x.add(gM.x.mul(dist)), pos.z.add(gM.z.mul(dist))));
+      shade.mulAssign(float(1).sub(smoothstep(sy.sub(1.5), sy.add(1.5), th)));
+    }
+    return shade;
+  });
+
+  const u = instancedArray(r, 'vec4');   // x, y, z, width
+  const d = instancedArray(r, 'vec4');   // yaw, brightness, height, lean
+  const p = instancedArray(r, 'vec4');   // dry (old), terrain shadow, fresh, -
+  // Detail levels: blades nearer than NEAR_M are drawn with 5 curved segments from slots [0, NEAR_CAP); farther ones
+  // (the shader already draws them straight past 30 m) with 1 segment from slots [NEAR_CAP, r). One material, two draws.
+  const NEAR_M = 32;
+  const m = instancedArray(2, 'uint').toAtomic();
+  const h = new THREE.IndirectStorageBufferAttribute(new Uint32Array([30, 0, 0, 0, 0]), 1);
+  const g = storage(h, 'uint', 5);
+  const hFar = new THREE.IndirectStorageBufferAttribute(new Uint32Array([6, 0, 0, 0, 0]), 1);
+  const gFar = storage(hFar, 'uint', 5);
+
+  const makePlace = (R) => Fn(() => {
+    const T = R.T, sp = R.sp;
+    const e = float(instanceIndex);
+    const hRow = e.div(T).floor();
+    const gX = e.sub(hRow.mul(T)).sub(T * 0.5).add(R.gx).mul(sp);
+    const zZ = hRow.sub(T * 0.5).add(R.gz).mul(sp);
+    const jit = $N(vec2(gX, zZ)).sub(0.5).mul(sp);
+    const y = gX.add(jit.x);
+    const b = zZ.add(jit.y);
+    const w = vec2(y, b).distance(s);
+    const ring = step(R.inner, w).mul(step(w, R.outer));
+    const S = vec2(gX, zZ).div(sp);
+    const C = QN(S.add(vec2(3.1, 9.2)));
+    const ee = o.mul(0.5).sub(C).max(0).sign();
+    const te = step(QN(S.add(vec2(1.9, 8.3))), smoothstep(cN.mul(1.08), cN.mul(0.8), w));
+    const ne = w.div(cN).clamp(0, 1);
+    const re = gN.max(0).mul(ne);
+    const ie = gN.negate().max(0).mul(float(1).sub(ne));
+    const ae = float(1).sub(re).sub(ie).clamp(0, 1);
+    const share = ae.div(R.frac);
+    const oe = step(QN(S.add(vec2(2.7, 6.4))), share.min(1));
+    const wRing = share.max(1).sqrt();
+
+    If(ring.mul(ee).mul(te).mul(oe).greaterThan(0.5), () => {
+      const x = YF(vec2(y, b));
+      const se = l.mul(vec4(y, x.add(0.7), b, 1));
+      const ce = se.w;
+      const le = ce.mul(0.3).add(3);
+      const ue = step(se.x.abs(), ce.add(le)).mul(step(se.y.abs(), ce.add(le))).mul(step(0.001, ce));
+      If(ue.greaterThan(0.5), () => {
+      const vis = float(1).toVar();
+      const camY = x.add(1.2);
+      for (let stepIdx = 0; stepIdx < 6; stepIdx++) {
+        const frac = 0.18 + 0.16 * stepIdx;
+        const pXZ = mix(s, vec2(y, b), frac);
+        const pY = mix(c, camY, frac);
+        vis.mulAssign(float(1).sub(step(pY.add(0.4), YF(pXZ))));
+      }
+      If(vis.greaterThan(0.5), () => {
+        const cell = vec2(y, b).div(vN).floor();
+        const bestD = float(1e9).toVar();
+        const clX = float(0).toVar();
+        const clZ = float(0).toVar();
+        const clSeed = float(0).toVar();
+        for (let r0 = -1; r0 <= 1; r0++) for (let o0 = -1; o0 <= 1; o0++) {
+          const nb = cell.add(vec2(o0, r0));
+          const pt = nb.add($N(nb.add(0.5))).mul(vN);
+          const dist = vec2(y, b).distance(pt);
+          If(dist.lessThan(bestD), () => {
+            bestD.assign(dist);
+            clX.assign(pt.x);
+            clZ.assign(pt.y);
+            clSeed.assign(ZN(nb.add(13.7)));
+          });
+        }
+        const scGate = step(SN, ZN(vec2(gX.mul(2.3).add(7.1), zZ.mul(2.3).add(2.9))));
+        const pull = xN.mul(scGate);
+        const cx = mix(y, clX, pull);
+        const cz = mix(b, clZ, pull);
+        const ter = sampleTerrain(vec2(cx, cz));
+        const ch = ter.x;
+        const cover = ter.y;
+        const fresh = ter.z;
+
+        // Only spawn inside Savanna World's grassy dunes, savanna plain, and lagoon (skip sand/water/cliffs)
+        const covGate = smoothstep(0.45, 0.75, cover);
+        const biomeGate = step(QN(S.add(vec2(5.7, 1.3))), covGate).mul(step(0.02, covGate)).mul(step(1.85, ch));
+        If(biomeGate.greaterThan(0.5), () => {
+          const clYaw = clSeed.mul(2 * Math.PI);
+          const clH = mix(1, yN, clSeed).mul(mix(0.6, 1, scGate));
+          const rnd4 = eP(vec2(cx, cz));
+          const rYaw = rnd4.x.mul(2 * Math.PI);
+          const dYaw = mod(clYaw.sub(rYaw).add(Math.PI), 2 * Math.PI).sub(Math.PI);
+          const fYaw = rYaw.add(dYaw.mul(bN).mul(scGate));
+          const bH = KN(rnd4.z, 0, 1, float(1.125).sub(hN), float(1.125).add(hN)).mul(clH).mul(mix(0.65, 1.0, cover));
+          const wSeed = ZN(vec2(cx, cz).mul(3.3).add(6.1));
+          const bW = float(1).add(wSeed.sub(0.5).mul(mN)).mul(wRing);
+          const old = smoothstep(0.45, 0.75, iP(vec2(cx, cz).div(wN)).mul(0.5).add(0.5));
+          const sp1 = ZN(vec2(cx, cz).mul(1.93).add(2.31));
+          const sp2 = ZN(vec2(cx, cz).mul(4.77).add(8.81));
+          const spDist = smoothstep(45, 25, w);
+          const spCount = step(sp1, _N.mul(spDist));
+          const splits = float(1).add(spCount).add(spCount.mul(step(0.5, sp2)));
+          const lean = KN(rnd4.w, 0, 1, 0.1, 0.4);
+          const colBri = KN(rnd4.y, -1, 1, 0.5, 1);
+
+          const yawOffs = [0, 0.5, -0.5];
+          const hMuls = [1, 0.86, 0.8];
+          const wMuls = [1, 0.85, 0.82];
+          const leanOffs = [0, 0.14, 0.18];
+          const shadow = XF(vec3(cx, ch, cz));
+
+          for (let k = 0; k < 3; k++) {
+            If(float(k).lessThan(splits), () => {
+              const isNear = w.lessThan(NEAR_M);
+              const slot = uint(0).toVar();
+              const ok = uint(0).toVar();
+              If(isNear, () => {
+                const sN0 = atomicAdd(m.element(0), uint(1));
+                slot.assign(sN0); ok.assign(sN0.lessThan(uint(NEAR_CAP)).select(uint(1), uint(0)));
+              }).Else(() => {
+                const sF0 = atomicAdd(m.element(1), uint(1));
+                slot.assign(sF0.add(uint(NEAR_CAP))); ok.assign(sF0.lessThan(uint(FAR_CAP)).select(uint(1), uint(0)));
+              });
+              If(ok.equal(uint(1)), () => {
+                u.element(slot).assign(vec4(cx, ch, cz, bW.mul(wMuls[k])));
+                d.element(slot).assign(vec4(fYaw.add(yawOffs[k]), colBri, bH.mul(hMuls[k]), lean.add(leanOffs[k])));
+                p.element(slot).assign(vec4(old, shadow, fresh, 0));
+              });
+            });
+          }
+        });
+      });
+      });
+    });
+  })().compute(R.T * R.T);
+  const computePlaces = RINGS.map(makePlace);
+
+  const computeReset = Fn(() => {
+    atomicStore(m.element(0), uint(0));
+    atomicStore(m.element(1), uint(0));
+  })().compute(1);
+
+  const computeFinalize = Fn(() => {
+    g.element(1).assign(atomicLoad(m.element(0)).min(uint(NEAR_CAP)));
+    gFar.element(1).assign(atomicLoad(m.element(1)).min(uint(FAR_CAP)));
+  })().compute(1);
+
+  // One-face blade strip (drawn double-sided; the back side lights with the mirrored normals, as the old second face did).
+  // position.x = across the blade (0 / 1), position.y = up the blade (0..1), so one material fits any segment count.
+  function buildBladeGeometry(segments) {
+    const indices = [], pos = new Float32Array((segments + 1) * 2 * 3);
+    for (let k = 0; k <= segments; k++) {
+      pos.set([0, k / segments, 0], k * 6);
+      pos.set([1, k / segments, 0], k * 6 + 3);
+    }
+    for (let seg = 0; seg < segments; ++seg) { const k = seg * 2; indices.push(k, k + 1, k + 2, k + 2, k + 1, k + 3); }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setIndex(indices);
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 1e6);
+    return geo;
+  }
+
+  // Blade shader from world-D8CWJsbR.js, shared by the near and far meshes (each mesh says where its slots start).
+  function buildBladeMaterial() {
+    const baseU = uniform(0).onObjectUpdate(({ object }) => object.userData.grassBase || 0);
+    const iIdx = instanceIndex.add(baseU.toUint());
+    const mat = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide });
+    const lodStart = float(30);
+
+    const a = u.element(iIdx);
+    const oPos = a.xyz;
+    const sDist = cameraPosition.distance(oPos);
+    const c = smoothstep(lodStart.mul(0.5), lodStart, sDist);
+    const lFade = smoothstep(lodStart, cN, sDist);
+    const mData = d.element(iIdx);
+    const pData = p.element(iIdx);
+    const P2 = oPos.xz;
+    // wind and colour noise per blade (moved here from the placement pass so placement can skip still frames)
+    const w1 = tP(P2.mul(0.05).add(oN.mul(0.05)));
+    const w2 = WN(KN(tP(P2.mul(0.25).add(oN)), -1, 1, 0.25, 1), 2).mul(1.25).mul(sN);
+    const w3 = tP(vec2(oN.mul(0.35), oN.mul(0.35)).add(P2.mul(137.423))).mul(0.1);
+    const rnd2 = $N(P2);
+    const oldV = pData.x;
+    const shVar = varying(pData.y.mul(mix(float(1), float(0.62), cloudShadowT(P2))));
+    const freshVar = pData.z;
+
+    const vYaw = mData.x;
+    const yBri = mData.y;
+    const bLen = mData.z.mul(mix(1, 0, lFade));
+    const xLean = mData.w;
+    const SFlutter = w3;
+
+    const te = positionGeometry.x;
+    const ne = positionGeometry.y;
+    const re = fN.mul(bLen);
+    const ie = GN(float(1).sub(ne), 2);
+    const ae = float(1).sub(ne);
+    const oe = pN.mul(a.w).mul(mix(ie, ae, c));
+    const se = te.sub(0.5).mul(oe);
+    const ce = ne.mul(re);
+    const le = w1;
+    const ue = w2;
+    const de = vec3(le.cos(), 0, le.sin());
+    const fe = ue.mul(ne);
+
+    // Player foot bend & wake
+    const pe = mix(0, 0.2, smoothstep(2.5, 1, oPos.xz.distance(TN.xz)).mul(qN(0.5, 0, fe)));
+    const me = TN.xz.sub(vec2(ON, kN).mul(EN.mul(2.2)));
+    const he = oPos.xz.distance(me);
+    const ge = EN.mul(4.5).add(2.5);
+    const _e = smoothstep(9, 3, TN.y.sub(oPos.y));
+    const ve = oN.mul(26).sub(he.mul(3)).sin().mul(0.16).add(1);
+    const ye = smoothstep(ge, ge.mul(0.2), he).mul(EN).mul(_e).mul(ve).mul(AN.mul(0.85));
+    const be = vec3(TN.x, 0, TN.z).sub(vec3(oPos.x, 0, oPos.z)).normalize();
+    const xe = vec3(be.z, 0, be.x.negate());
+
+    const Se = xLean.add(SFlutter);
+    const Ce = mix(WN(ne, 2), 1, c);
+    const we = Se.negate().mul(Ce);
+    const Te = JN(Se.negate().mul(Ce)).mul(vec3(0, ne.add(0.01), 0));
+    const Ee = JN(Se.negate().mul(Ce).mul(0.9)).mul(vec3(0, ne.add(0.01).mul(0.9), 0));
+    const De = Te.sub(Ee).normalize();
+    const Oe = XN(xe, pe.add(ye)).mul(XN(de, fe)).mul(YN(vYaw));
+    const ke = vec3(0, De.z.negate(), De.y);
+    // front-side normals (the old face 1); the back side uses them mirrored and swapped (the old face 2)
+    const Ae = Oe.mul(YN(float(Math.PI * 0.3)).mul(ke));
+    const je = Oe.mul(YN(float(Math.PI * -0.3)).mul(ke));
+    const Me = Oe.mul(JN(we).mul(vec3(se, ce, 0)));
+
+    const Ne = mix(savBase, lagBase, freshVar);
+    const Pe = Ne.mul(1.18);
+    const Ie = mix(savTip, lagTip, freshVar);
+    const Fe = Ie.mul(0.78);
+    // Toon look (owner 2026-12-09: "make grass match toon"): each blade gets three flat colours
+    // (dark foot, body, light tip) and two brightness steps per blade instead of smooth gradients.
+    const briT = mix(0.8, 1.0, smoothstep(0.72, 0.78, yBri));
+    const colAt = (nv) => mix(
+      mix(mix(mix(Ne, Pe, rnd2.x), mix(Fe, Ie, rnd2.y), Math.pow(nv, 4)).mul(briT), mix(Ne, Fe, nv), c),
+      mix(vec3(0.33, 0.28, 0.09), vec3(0.78, 0.7, 0.32), nv), oldV.mul(CN));
+
+    const Re = vec3(0, 1, 0);
+    const ze = float(1).sub(c).mul(0.25);
+
+    mat.positionNode = Me.add(oPos);
+
+    const Av = varying(Ae), Jv = varying(je), Zv = varying(ze);
+    const Glo = varying(colAt(0.35)), Gmid = varying(colAt(0.82)), Gtip = varying(colAt(1));
+    const Ke = varying(vec4(ne, oPos.y, c, te));
+    const safeNorm = (v) => v.div(v.length().max(1e-5));
+
+    mat.colorNode = Fn(() => {
+      const e0 = Ke.x.clamp(0, 1);
+      const n0 = Ke.w.clamp(0, 1);
+      const band = mix(mix(Glo, Gmid, smoothstep(0.24, 0.28, e0)), Gtip, smoothstep(0.74, 0.78, e0));
+      // one hard step for blades turned away from the sun, one hard blue-leaning step in shadow (same tone as the trees)
+      const Af = frontFacing.select(Av, Jv.negate()), Jf = frontFacing.select(Jv, Av.negate());
+      const He = safeNorm(mix(Re, Af, Zv)), Ue = safeNorm(mix(Re, Jf, Zv));
+      const sNorm = safeNorm(mix(He, Ue, n0));
+      const side = smoothstep(0.40, 0.46, sNorm.dot(gM).add(0.5).div(1.5));
+      const sunny = smoothstep(0.5, 0.6, shVar);
+      const flat = band.mul(mix(0.86, 1.0, side));
+      const shaded = flat.mul(shadeTone);
+      const gOut = mix(shaded, flat, sunny).mul(TOON_TINT).toVar();
+      // far away the blades melt into one flat body colour
+      const camD = cameraPosition.distance(positionWorld);
+      const vDist = smoothstep(cN, cN.mul(0.7), camD).mul(0.8).add(0.2);
+      gOut.assign(mix(mix(Gmid.mul(shadeTone), Gmid, sunny).mul(TOON_TINT), gOut, vDist));
+      const fogF = smoothstep(GM, KM, camD);
+      gOut.assign(mix(gOut, WM, fogF));
+      gOut.assign(UN(gOut.mul(JM)));
+      return vec4(gOut, 1);
+    })();
+
+    return mat;
+  }
+
+  const bladeMat = buildBladeMaterial();
+  const mesh = new THREE.Mesh(buildBladeGeometry(5), bladeMat);
+  mesh.frustumCulled = false;
+  mesh.geometry.indirect = h;
+  mesh.name = 'grass';
+  mesh.userData.grassBase = 0;
+  scene.add(mesh);
+  const meshFar = new THREE.Mesh(buildBladeGeometry(1), bladeMat);
+  meshFar.frustumCulled = false;
+  meshFar.geometry.indirect = hFar;
+  meshFar.name = 'grass-far';
+  meshFar.userData.grassBase = NEAR_CAP;
+  scene.add(meshFar);
+
+  // ---- far billboard cards (owner 2026-12-09 "billboard or cheap card grass") ----
+  // One upright quad per spot, turned to face the camera, cut out with a painted clump-of-blades mask.
+  // They grow in where the blades shrink away (from about 55% of Reach) and cover the whole coast piece.
+  const cardH = uniform(1);   // grass editor: Far card height
+  const cards = (() => {
+    const STEP = 3.4, list = [];
+    let seed = 12345;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let z = -HALF; z < HALF; z += STEP) for (let x = -HALF; x < HALF; x += STEP) {
+      const wx = x + rnd() * STEP, wz = z + rnd() * STEP;
+      const [h, cover, fresh] = grassCoverJ(wx, wz);
+      if (cover < 0.35 || rnd() > cover) { rnd(); continue; }
+      list.push(wx, h - 0.08, wz, fresh, rnd(), 0.7 + rnd() * 0.6);
+    }
+    const n = list.length / 6, A = new Float32Array(n * 4), B = new Float32Array(n * 2);
+    for (let k = 0; k < n; k++) { A.set(list.slice(k * 6, k * 6 + 4), k * 4); B.set(list.slice(k * 6 + 4, k * 6 + 6), k * 2); }
+
+    // clump mask: white blades on clear, blade brightness in green
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128;
+    const cx2 = cv.getContext('2d');
+    for (let b = 0; b < 26; b++) {
+      const bx = 12 + rnd() * 232, bh = 50 + rnd() * 74, bw = 5 + rnd() * 6, lean = (rnd() - 0.5) * 50, g = 150 + Math.floor(rnd() * 105);
+      cx2.fillStyle = `rgb(255,${g},255)`;
+      cx2.beginPath(); cx2.moveTo(bx - bw / 2, 128);
+      cx2.quadraticCurveTo(bx - bw / 4 + lean * 0.3, 128 - bh * 0.6, bx + lean, 128 - bh);
+      cx2.quadraticCurveTo(bx + bw / 4 + lean * 0.3, 128 - bh * 0.6, bx + bw / 2, 128);
+      cx2.closePath(); cx2.fill();
+    }
+    const mask = new THREE.CanvasTexture(cv);
+    mask.colorSpace = THREE.NoColorSpace; mask.generateMipmaps = true; mask.minFilter = THREE.LinearMipmapLinearFilter;
+
+    const geo = new THREE.PlaneGeometry(1, 1); geo.translate(0, 0.5, 0);
+    geo.instanceCount = n;
+    const iA = instancedBufferAttribute(new THREE.InstancedBufferAttribute(A, 4));
+    const iB = instancedBufferAttribute(new THREE.InstancedBufferAttribute(B, 2));
+    const mat = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide });
+    mat.alphaTest = 0.5;
+    const base = iA.xyz;
+    const toCam = cameraPosition.sub(base);
+    const fwd = vec2(toCam.x, toCam.z).normalize();
+    const right = vec3(fwd.y, 0, fwd.x.negate());
+    const grow = smoothstep(cN.mul(0.55), cN.mul(0.95), toCam.length());
+    const H = fN.div(0.9).mul(1.15).mul(cardH).mul(iB.y).mul(grow);
+    const W = pN.div(0.12).mul(2.8).mul(iB.y).mul(grow.mul(0.5).add(0.5));
+    const sway = oN.mul(1.3).add(base.x.mul(0.07)).add(base.z.mul(0.05)).sin().mul(0.12).mul(sN).mul(positionLocal.y);
+    mat.positionNode = base.add(right.mul(positionLocal.x.mul(W).add(sway))).add(vec3(0, positionLocal.y.mul(H), 0));
+
+    const fresh = varying(iA.w), bri = varying(iB.x);
+    const cloudV = varying(cloudShadowT(base.xz));   // per card, not per pixel
+    mat.colorNode = Fn(() => {
+      const m0 = texture(mask, uv());
+      const y = uv().y;
+      const Ne = mix(savBase, lagBase, fresh), Fe = mix(savTip, lagTip, fresh).mul(0.78);
+      const lo = mix(Ne, Fe, 0.35), mid = mix(Ne, Fe, 0.82);
+      const band = mix(mix(lo, mid, smoothstep(0.24, 0.3, y)), Fe, smoothstep(0.8, 0.86, y).mul(0.5));
+      const flat = band.mul(mix(0.86, 1.0, m0.g)).mul(mix(0.9, 1.05, bri));
+      const sunny = float(1).sub(cloudV.mul(0.95));
+      const outC = mix(flat.mul(shadeTone), flat, sunny).mul(TOON_TINT).toVar();
+      const fogF = smoothstep(GM, KM, cameraPosition.distance(positionWorld));
+      outC.assign(mix(outC, WM, fogF));
+      outC.assign(UN(outC.mul(JM)));
+      return vec4(outC, m0.r);
+    })();
+    const mesh2 = new THREE.Mesh(geo, mat);
+    mesh2.frustumCulled = false; mesh2.name = 'grass-cards'; mesh2.count = n;   // WebGPU draws object.count instances
+    scene.add(mesh2);
+    return { mesh: mesh2, count: n };
+  })();
+
+  const prevPos = new THREE.Vector3();
+  let hasPrev = false;
+  let windT = 0, lastSec = null;
+  let dirty = true, wasShown = false;
+  const lastPV = new Float32Array(16);
+
+  // ---- grass editor: every control the Settings > Grass editor panel shows ----
+  const col = (u) => ({ get: () => '#' + u.value.getHexString(), set: (v) => u.value.set(v) });
+  const P = { scale: 1, height: 1, width: 1, windSpeed: 1, bright: 1, shadow: 1 };
+  const sizes = () => { fN.value = 0.9 * P.scale * P.height; pN.value = 0.12 * P.scale * P.width; };
+  const num = (key, label, min, max, step, u) => ({ key, label, min, max, step, type: 'range',
+    get: () => (u ? u.value : P[key]), set: (v) => { if (u) u.value = v; else P[key] = v; } });
+  const controls = [
+    { ...num('scale', 'Scale', 0.3, 3, 0.05), set: (v) => { P.scale = v; sizes(); } },
+    { ...num('height', 'Height', 0.3, 3, 0.05), set: (v) => { P.height = v; sizes(); } },
+    { ...num('width', 'Blade width', 0.3, 3, 0.05), set: (v) => { P.width = v; sizes(); } },
+    num('density', 'Density', 0.1, 2, 0.05, o),
+    num('heightVar', 'Height variety', 0, 1, 0.02, hN),
+    num('distance', 'Reach (m)', 40, 200, 5, cN),
+    num('clumpSize', 'Clump size', 0.3, 5, 0.1, vN),
+    num('clumpHeight', 'Clump height', 1, 3, 0.05, yN),
+    num('clumpPull', 'Clump tightness', 0, 1, 0.02, xN),
+    num('splits', 'Split blades', 0, 1, 0.05, _N),
+    num('wind', 'Wind strength', 0, 4, 0.05, sN),
+    num('windSpeed', 'Wind speed', 0, 4, 0.05),
+    num('dry', 'Dry patches', 0, 1, 0.05, CN),
+    num('cardH', 'Far card height', 0, 3, 0.05, cardH),
+    { ...num('bright', 'Brightness', 0.5, 1.6, 0.02), set: (v) => { P.bright = v; TOON_TINT.value.copy(TOON_BASE).multiplyScalar(v); } },
+    { ...num('shadow', 'Shadow depth', 0, 2, 0.05), set: (v) => { P.shadow = v; shadeTone.value.set(1 - 0.39 * v, 1 - 0.34 * v, 1 - 0.15 * v).max(new THREE.Vector3(0.05, 0.05, 0.05)); } },
+    { key: 'savFoot', label: 'Savanna foot', type: 'color', ...col(savBase) },
+    { key: 'savTip', label: 'Savanna tip', type: 'color', ...col(savTip) },
+    { key: 'lagFoot', label: 'Lagoon foot', type: 'color', ...col(lagBase) },
+    { key: 'lagTip', label: 'Lagoon tip', type: 'color', ...col(lagTip) },
+  ];
+  const GROUP = {'scale': 'Size', 'height': 'Size', 'width': 'Size', 'heightVar': 'Size', 'cardH': 'Size', 'density': 'Spread', 'distance': 'Spread', 'clumpSize': 'Spread', 'clumpHeight': 'Spread', 'clumpPull': 'Spread', 'splits': 'Spread', 'wind': 'Motion', 'windSpeed': 'Motion', 'dry': 'Colour', 'bright': 'Colour', 'shadow': 'Colour', 'savFoot': 'Colour', 'savTip': 'Colour', 'lagFoot': 'Colour', 'lagTip': 'Colour'};   // editor tab of each control
+  for (const k of controls) { k.group = GROUP[k.key]; const set0 = k.set; k.set = (v) => { set0(v); dirty = true; }; }
+  const defaults = Object.fromEntries(controls.map((k) => [k.key, k.get()]));
+
+  return {
+    controls, defaults, cardCount: cards.count,
+    update(camera, on, seconds, { mode = 'walk', aboveGround = 0 } = {}) {
+      cards.mesh.visible = on;
+      mesh.visible = meshFar.visible = on && aboveGround < 230;
+      if (!mesh.visible) { wasShown = false; return; }
+      if (!wasShown) { dirty = true; wasShown = true; }
+
+      if (lastSec !== null) windT += Math.min(0.1, Math.max(0, seconds - lastSec)) * P.windSpeed;
+      lastSec = seconds;
+      oN.value = windT;
+      if (mode === 'walk') {
+        const fx = camera.position.x, fz = camera.position.z, fy = camera.position.y - 1.75;
+        TN.value.set(fx, fy, fz);
+        if (hasPrev) {
+          const dx = fx - prevPos.x, dz = fz - prevPos.z;
+          const dist = Math.hypot(dx, dz);
+          EN.value = Math.min(1, dist * 12);
+          if (dist > 1e-4) { ON.value = dx / dist; kN.value = dz / dist; }
+        }
+        prevPos.set(fx, fy, fz);
+        hasPrev = true;
+      } else {
+        EN.value = 0;
+        TN.value.set(1e6, 1e6, 1e6);
+        hasPrev = false;
+      }
+
+      camera.updateMatrixWorld();
+      camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+      l.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      // re-place blades only when the view changed (wind and cloud shadow move in the blade shader)
+      const pv = l.value.elements;
+      let moved = dirty;
+      for (let k = 0; k < 16 && !moved; k++) if (Math.abs(pv[k] - lastPV[k]) > 1e-5) moved = true;
+      if (!moved) return;
+      dirty = false;
+      for (let k = 0; k < 16; k++) lastPV[k] = pv[k];
+      for (const R of RINGS) { R.gx.value = Math.round(camera.position.x / R.sp); R.gz.value = Math.round(camera.position.z / R.sp); }
+      s.value.set(camera.position.x, camera.position.z);
+      c.value = camera.position.y;
+
+      renderer.compute(computeReset);
+      for (const cp of computePlaces) renderer.compute(cp);
+      renderer.compute(computeFinalize);
+    },
+  };
+}
