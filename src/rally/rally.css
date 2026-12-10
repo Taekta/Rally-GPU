@@ -1,0 +1,126 @@
+/* Rally mode screens, copied from Driftline Rally (game/index.html) so both games look and play the same.
+   Menu: a sheet over the live scene (left rail on wide screens, bottom sheet on tall ones). HUD: plain text with shadows, no boxes. */
+#rally {
+  --ink: #14181c; --panel: rgba(18, 22, 26, .82); --line: rgba(255, 255, 255, .14);
+  --text: #f3efe6; --dim: #aeb4b8; --hot: #ff5a1f; --hot-ink: #1a0d06; --bad: #ff4d3d;
+  --display: "Barlow Condensed", "Arial Narrow", Impact, sans-serif; --body: "Barlow", "Segoe UI", system-ui, sans-serif;
+  color: var(--text); font-family: var(--body); user-select: none; -webkit-user-select: none;
+}
+#rally [hidden] { display: none !important; }
+#rally button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+#rally button:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
+body.driving #topRight, body.driving #stats, body.driving #stick, body.driving #settings { display: none !important; }
+body.driving #grassEd { z-index: 30; }
+body.driving { touch-action: none; }
+
+/* ---------- menu ---------- */
+#rMenu { position: fixed; left: 0; top: 0; bottom: 0; width: min(372px, 100%); background: var(--panel); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  border-right: 1px solid var(--line); padding: 22px 20px 20px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; touch-action: pan-y; z-index: 20; }
+#rMenu h1 { font: italic 800 46px/.9 var(--display); margin: 0; letter-spacing: .5px; text-transform: uppercase; }
+#rMenu h1 span { color: var(--hot); }
+#rMenu .sub { color: var(--dim); font-size: 13px; margin: -8px 0 2px; }
+#rally .grp { display: flex; flex-direction: column; gap: 6px; }
+#rally .lbl { font: 600 12px var(--display); letter-spacing: 1.6px; text-transform: uppercase; color: var(--dim); display: flex; justify-content: space-between; }
+#rally .lbl b { color: var(--text); font-weight: 600; }
+#rally .seg { display: flex; gap: 6px; }
+#rally .seg button { flex: 1; min-height: 40px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: rgba(255, 255, 255, .04);
+  font: 600 16px var(--display); letter-spacing: .6px; text-transform: uppercase; white-space: nowrap; }
+#rally .seg button[aria-pressed="true"] { background: var(--text); color: var(--ink); border-color: var(--text); }
+#rally .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#rally .scr { display: flex; flex-direction: column; gap: 12px; }
+#rally .seg.big { flex-direction: column; }
+#rally .seg.big button { min-height: 58px; font-size: 20px; }
+#rally .nav { display: flex; gap: 8px; }
+#rally .nav .navb { flex: 1; }
+#rally .navb { min-height: 44px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 6px; background: rgba(255, 255, 255, .04);
+  font: 600 15px var(--display); letter-spacing: 1px; text-transform: uppercase; white-space: nowrap; }
+#rally .navb.main { background: var(--hot); color: var(--hot-ink); border-color: var(--hot); }
+#rally .track { display: flex; align-items: center; gap: 10px; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255, 255, 255, .04); }
+#rally .track i { width: 64px; height: 40px; border-radius: 4px; flex: none; background: linear-gradient(160deg, #d8b866 52%, #a5603a 53%, #7d8a44 82%); }
+#rally .track span { display: flex; flex-direction: column; gap: 2px; }
+#rally .track b { font: 600 18px/1.05 var(--display); text-transform: uppercase; letter-spacing: .5px; }
+#rally .track small { font-size: 12px; color: var(--dim); }
+#rCarCard { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 12px 6px 6px !important; border: 1px solid var(--line) !important; border-radius: 8px; background: rgba(255, 255, 255, .04) !important; text-align: left; }
+#rCarCard img { width: 100px; height: 60px; object-fit: contain; background: #262c32; border-radius: 5px; flex: none; }
+#rCarCard span { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+#rCarCard b { font: 600 18px/1.05 var(--display); text-transform: uppercase; letter-spacing: .5px; }
+#rCarCard i { font-style: normal; font-size: 12px; color: var(--dim); }
+#rCarCard em { font: 600 15px var(--display); font-style: normal; text-transform: uppercase; letter-spacing: 1px; color: var(--hot); flex: none; }
+#rGo { margin-top: auto; min-height: 54px; border-radius: 8px; background: var(--hot) !important; color: var(--hot-ink) !important; font: italic 800 28px var(--display) !important;
+  letter-spacing: 1px; text-transform: uppercase; flex: none; }
+#rGo:active { transform: translateY(1px); }
+#rally .keys { font-size: 12px; color: var(--dim); text-align: center; margin-top: auto; }
+
+#rGarage { position: fixed; left: 0; top: 0; bottom: 0; width: min(440px, 100%); background: #14181c; border-right: 1px solid var(--line); padding: 18px 16px 16px;
+  display: flex; flex-direction: column; gap: 12px; z-index: 21; }
+#rally .ghead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#rally .ghead h2 { font: italic 800 40px/.9 var(--display); margin: 0; text-transform: uppercase; letter-spacing: .5px; }
+#rGDone { min-height: 46px; padding: 0 24px !important; border-radius: 8px; background: var(--hot) !important; color: var(--hot-ink) !important; font: italic 800 24px var(--display) !important; text-transform: uppercase; }
+#rally .gtabs { flex-wrap: wrap; }
+#rally .gtabs button { flex: 0 0 auto; min-height: 38px; font-size: 15px; }
+#rally .gtabs button small { font: 500 12px var(--body); opacity: .7; margin-left: 4px; }
+#rGGrid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; align-content: start; padding-right: 2px; touch-action: pan-y; }
+#rally .gcar { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line) !important; border-radius: 8px; background: #1d2329 !important; padding: 4px 4px 8px !important; text-align: left; }
+#rally .gcar img { width: 100%; aspect-ratio: 5/3; object-fit: contain; display: block; }
+#rally .gcar b { font: 600 15px/1.1 var(--display); text-transform: uppercase; letter-spacing: .4px; padding: 0 5px; }
+#rally .gcar i { font-style: normal; font-size: 11px; color: var(--dim); padding: 0 5px; }
+#rally .gcar[aria-pressed="true"] { border-color: var(--hot) !important; box-shadow: inset 0 0 0 1px var(--hot); background: #2a2119 !important; }
+@media (max-aspect-ratio: 1/1) {
+  #rMenu { top: auto; width: 100%; max-height: 66%; border-right: 0; border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; padding: 14px 16px max(16px, env(safe-area-inset-bottom)); gap: 10px; }
+  #rMenu h1 { font-size: 34px; } #rMenu .sub, #rally .keys { display: none; }
+  #rGarage { top: auto; width: 100%; height: 56%; border-right: 0; border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; padding: 12px 12px 14px; gap: 8px; }
+  #rally .ghead h2 { font-size: 30px; } #rGDone { min-height: 42px; font-size: 20px !important; } #rGGrid { grid-template-columns: repeat(3, 1fr); gap: 6px; } #rally .gcar b { font-size: 13px; }
+}
+@media (max-height: 480px) and (min-aspect-ratio: 1/1) { #rMenu { padding: 12px 16px; gap: 9px; } #rMenu h1 { font-size: 30px; } #rMenu .sub { display: none; } }
+
+/* ---------- HUD ---------- */
+#rHud { position: fixed; inset: 0; pointer-events: none; font-family: var(--display); z-index: 10; }
+#rHud .tl { position: absolute; left: max(12px, env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top)); display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+#rPos { font: italic 800 44px/.85 var(--display); text-shadow: 0 2px 0 rgba(0, 0, 0, .35); }
+#rPos small { font-size: 20px; opacity: .8; }
+#rLap { font: 600 15px var(--display); letter-spacing: 1.4px; text-shadow: 0 2px 0 rgba(0, 0, 0, .4); }
+body.rfree #rLap, body.rfree #rTime, body.rfree #rBest { display: none; }
+#rHud .tc { position: absolute; left: 50%; top: max(10px, env(safe-area-inset-top)); transform: translateX(-50%); text-align: center; text-shadow: 0 2px 0 rgba(0, 0, 0, .35); }
+#rSpd { font: italic 800 44px/.85 var(--display); font-variant-numeric: tabular-nums; }
+#rHud .tc small { font: 600 12px var(--display); letter-spacing: 2px; opacity: .85; }
+#rSurf { font: 600 12px var(--display); letter-spacing: 1.2px; opacity: .85; text-transform: uppercase; white-space: nowrap; margin-top: 2px; }
+#rHud .tr { position: absolute; right: max(12px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top)); text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+#rTime { font: 600 26px/1 var(--display); font-variant-numeric: tabular-nums; text-shadow: 0 2px 0 rgba(0, 0, 0, .35); }
+#rBest { font: 600 13px var(--display); letter-spacing: 1px; opacity: .9; font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgba(0, 0, 0, .6); }
+#rFps { display: none; font: 600 13px var(--display); letter-spacing: 1px; font-variant-numeric: tabular-nums; background: rgba(0, 0, 0, .45); padding: 2px 7px; border-radius: 4px; white-space: nowrap; }
+body.rshowfps #rFps { display: block; }
+#rMap { width: 80px; height: 80px; background: rgba(0, 0, 0, .32); border-radius: 8px; pointer-events: auto; cursor: pointer; }
+#rWrong { position: absolute; left: 50%; top: 26%; transform: translateX(-50%); background: var(--bad); color: #fff; font: italic 800 26px var(--display); padding: 4px 14px; border-radius: 4px; }
+#rBig { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: #16181c; }
+#rBig canvas { width: min(94vw, 86vh); height: min(94vw, 86vh); margin-bottom: 4vh; border-radius: 10px; border: 2px solid #000; }
+#rBig p { position: absolute; left: 0; right: 0; bottom: max(10px, env(safe-area-inset-bottom)); margin: 0; text-align: center; color: #fff; font: 600 14px var(--display); letter-spacing: .6px; }
+#rTilt { position: fixed; right: 6px; top: 30%; height: 34%; width: 26px; border-radius: 13px; background: rgba(0, 0, 0, .35); border: 1px solid rgba(255, 255, 255, .35); touch-action: none; z-index: 12; }
+#rTilt i { position: absolute; left: 2px; right: 2px; height: 22px; margin-top: -11px; border-radius: 11px; background: rgba(255, 255, 255, .85); pointer-events: none; }
+#rBtns { position: fixed; left: max(12px, env(safe-area-inset-left)); top: calc(max(10px, env(safe-area-inset-top)) + 86px); display: flex; flex-direction: column; gap: 8px; z-index: 12; }
+#rBtns button { width: 42px; height: 42px; border-radius: 8px; background: rgba(0, 0, 0, .45) !important; border: 1px solid var(--line) !important; font: 600 12px var(--display) !important; letter-spacing: .5px; }
+#rBtns #rFix { font-size: 22px !important; line-height: 1; }
+#rTouch { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: flex-end;
+  padding: 0 max(14px, env(safe-area-inset-left)) max(18px, env(safe-area-inset-bottom)); pointer-events: none; z-index: 12; }
+#rTouch div { display: flex; gap: 12px; pointer-events: auto; }
+#rTouch button { width: 76px; height: 76px; border-radius: 50%; background: rgba(0, 0, 0, .38) !important; border: 2px solid rgba(255, 255, 255, .45) !important;
+  font: 600 15px var(--display) !important; letter-spacing: 1px; touch-action: none; }
+#rTouch button.on { background: rgba(255, 255, 255, .85) !important; color: var(--ink); }
+#rTouch #rGas { border-color: var(--hot) !important; width: 88px; height: 88px; }
+#rTouch #rGas.on { background: var(--hot) !important; color: var(--hot-ink); }
+#rCount { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; font: italic 800 150px var(--display); text-shadow: 0 6px 0 rgba(0, 0, 0, .35); z-index: 15; }
+#rally .dlg { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(10, 12, 14, .55); padding: 16px; z-index: 25; }
+#rally .dlg > div { width: min(380px, 100%); background: var(--panel); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid var(--line);
+  border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+#rally .dlg h2 { font: italic 800 38px/.95 var(--display); margin: 0; text-transform: uppercase; }
+#rally .dlg ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font: 600 19px var(--display); font-variant-numeric: tabular-nums; }
+#rally .dlg li { display: flex; gap: 10px; align-items: center; padding: 5px 8px; border-radius: 5px; background: rgba(255, 255, 255, .05); }
+#rally .dlg li.me { background: var(--text); color: var(--ink); }
+#rally .dlg li i { width: 14px; height: 14px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, .4); }
+#rally .dlg li span:last-child { margin-left: auto; }
+#rally .dlg .note { font-size: 13px; color: var(--dim); margin: 0; }
+#rally .dlg .seg button[data-main] { background: var(--hot); color: var(--hot-ink); border-color: var(--hot); }
+#rally .dlg .seg button { white-space: normal; }
+#rToast { position: fixed; left: 50%; bottom: 22%; transform: translateX(-50%); background: rgba(0, 0, 0, .7); padding: 8px 14px; border-radius: 6px;
+  font: 600 16px var(--display); letter-spacing: .8px; pointer-events: none; opacity: 0; transition: opacity .25s; max-width: 90%; text-align: center; z-index: 40; }
+#rToast.on { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { #rToast { transition: none; } }

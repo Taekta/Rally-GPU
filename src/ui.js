@@ -17,9 +17,9 @@ export function createUI(S, on) {
   const seg = (id, key, cb, parse) => {
     const el = $(id), mark = () => el.querySelectorAll('button').forEach((b) => b.classList.toggle('on', parse(b.dataset.v) === S[key]));
     el.addEventListener('click', (e) => { const v = e.target.dataset.v; if (v === undefined) return; S[key] = parse(v); mark(); cb(S[key]); });
-    mark();
+    mark(); return mark;
   };
-  seg('resSeg', 'res', on.onRes, Number);
+  const markRes = seg('resSeg', 'res', on.onRes, Number);
   // debug: hide or show one kind of thing (not saved)
   $('debugShow').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
@@ -38,11 +38,14 @@ export function createUI(S, on) {
   const ed = $('grassEd');
   const setEd = (o) => { ed.classList.toggle('open', o); document.body.classList.toggle('sheet-open', o || panel.classList.contains('open')); };
   $('grassEdBtn').addEventListener('click', () => { setOpen(false); setEd(true); });
-  $('grassClose').addEventListener('click', () => setEd(false));
+  let edClosed = null;   // set when the rally menu opened the editor: it comes back when the editor closes
+  $('grassClose').addEventListener('click', () => { setEd(false); if (edClosed) { const f = edClosed; edClosed = null; f(); } });
   btn.addEventListener('click', () => setEd(false));
 
   const modeBtn = $('modeBtn');
   return {
+    syncRes: () => markRes(),
+    openGrassEditor(onClose) { edClosed = onClose; setEd(true); },
     stick: $('stick'), knob: $('knob'), modeBtn,
     onMode(m) {
       modeBtn.textContent = m === 'walk' ? 'Fly' : 'Walk';
