@@ -32,7 +32,7 @@ const HTML = `
 <div id="rHud" hidden>
   <div class="tl"><div id="rPos">1<small>/4</small></div><div id="rLap">LAP 1/3</div></div>
   <div class="tc"><div id="rSpd">0</div><small>KM/H</small><div id="rSurf"></div></div>
-  <div class="tr"><div id="rTime">0:00.00</div><div id="rBest">BEST --</div><canvas id="rMap" width="208" height="208"></canvas></div>
+  <div class="tr"><div id="rTime">0:00.00</div><div id="rBest">BEST --</div><canvas id="rMap" width="208" height="208"></canvas><div id="rFps">-- FPS</div></div>
   <div id="rWrong" hidden>WRONG WAY</div>
 </div>
 <div id="rBtns" hidden><button id="rPauseB" aria-label="Pause">II</button><button id="rFix" aria-label="Back on road" title="Back on road">&#8635;</button></div>
@@ -77,6 +77,15 @@ const HTML = `
       <div class="seg" data-k="sound"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
     <div class="grp"><div class="lbl">Sharpness</div>
       <div class="seg" data-k="res"><button data-v="2">Normal</button><button data-v="3">High</button><button data-v="4">Ultra</button></div></div>
+    <div class="row2">
+      <div class="grp"><div class="lbl">Grass</div>
+        <div class="seg" data-k="grass"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
+      <div class="grp"><div class="lbl">Shadows</div>
+        <div class="seg" data-k="shadows"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
+    </div>
+    <div class="grp"><div class="lbl">Show FPS</div>
+      <div class="seg" data-k="fps"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
+    <button class="navb" id="rGrassEd">Grass editor</button>
     <div class="nav"><button class="navb main" data-to="home">Done</button></div>
   </div>
   <div class="keys">Arrows or WASD to drive. Space brakes. R resets. C changes camera. P pauses. M map.<br><span id="rCredit"></span></div>
@@ -99,8 +108,8 @@ const HTML = `
 <div id="rBig" hidden><canvas width="1024" height="1024"></canvas><p>Red: jumps  -  Tap to close</p></div>
 <div id="rToast"></div>`;
 
-export function createRally({ scene, camera, renderer, dom, sunDir, solids, onExit = () => {}, getRes = () => 2, setRes = () => {} }) {
-  const S = Object.assign({ car: 'impreza', view: 0, camTilt: 59, mode: 'cpu', rivals: 3, skill: 1, laps: 3, handling: 1, mute: false, rallyClose: false },
+export function createRally({ scene, camera, renderer, dom, sunDir, solids, onExit = () => {}, getRes = () => 2, setRes = () => {}, getOpt = () => true, setOpt = () => {}, openGrassEditor = null }) {
+  const S = Object.assign({ car: 'impreza', view: 0, camTilt: 59, mode: 'cpu', rivals: 3, skill: 1, laps: 3, handling: 1, mute: false, rallyClose: false, fps: 1 },
     JSON.parse(localStorage.getItem('rallySettings') || '{}'));
   if ('arcade' in S) { S.handling = S.arcade ? 0 : 1; delete S.arcade; }
   if (typeof S.view !== 'number' || S.view >= VIEWS.length) S.view = 0;
@@ -147,7 +156,7 @@ export function createRally({ scene, camera, renderer, dom, sunDir, solids, onEx
   // ---------- menu: home (race mode) -> where (laps, rivals) -> car + Start; Settings from home ----------
   function menuScreen(n) { root.querySelectorAll('#rMenu .scr').forEach((s) => { s.hidden = s.dataset.scr !== n; }); }
   root.querySelectorAll('#rMenu .navb[data-to]').forEach((b) => b.addEventListener('click', () => menuScreen(b.dataset.to)));
-  const getK = (k) => (k === 'sound' ? (S.mute ? 0 : 1) : k === 'res' ? getRes() : S[k]);
+  const getK = (k) => (k === 'sound' ? (S.mute ? 0 : 1) : k === 'res' ? getRes() : k === 'grass' || k === 'shadows' ? (getOpt(k) ? 1 : 0) : S[k]);
   function syncMenu() {
     root.querySelectorAll('.seg[data-k]').forEach((seg) => seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(String(getK(seg.dataset.k)) === b.dataset.v))));
     $('rCpuRow').hidden = S.mode !== 'cpu'; $('rLapsGrp').hidden = S.mode === 'free';
@@ -159,15 +168,18 @@ export function createRally({ scene, camera, renderer, dom, sunDir, solids, onEx
     const k = seg.dataset.k, v = b.dataset.v;
     if (k === 'sound') { S.mute = v === '0'; audio.setMuted(S.mute); }
     else if (k === 'res') setRes(+v);
+    else if (k === 'grass' || k === 'shadows') setOpt(k, v === '1');
     else S[k] = k === 'mode' ? v : +v;
     if (k === 'handling') for (const c of cars) if (!c.isAI) c.arcade = S.handling === 0;
-    save(); syncMenu();
+    save(); syncMenu(); document.body.classList.toggle('rshowfps', !!S.fps);
     if (k === 'mode') menuScreen('where');
     if (k === 'mode' || k === 'rivals') setupCars();
   }));
   $('rGo').onclick = () => startRace();
   $('rWalk').onclick = () => onExit();
   $('rCarCard').onclick = () => openGarage(true);
+  $('rGrassEd').onclick = () => { if (!openGrassEditor) return; show('rMenu', false); openGrassEditor(() => { if (state === 'menu') show('rMenu', true); }); };
+  document.body.classList.toggle('rshowfps', !!S.fps);
   $('rGDone').onclick = () => openGarage(false);
 
   // ---------- garage: tabs All / Trucks / Cars, a picture of each car ----------
@@ -579,6 +591,7 @@ export function createRally({ scene, camera, renderer, dom, sunDir, solids, onEx
     flush() { ruts.flush(renderer); },
     ruts,
     setBaseFov(f) { baseFov = f; },
+    setFps(f) { $('rFps').textContent = Math.round(f) + ' FPS'; },
     syncMenu,
   };
 }

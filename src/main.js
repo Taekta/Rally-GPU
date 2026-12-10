@@ -98,7 +98,9 @@ const player = createPlayer(camera, renderer.domElement, ui);
 
 // ---------- rally mode: the Drive button (or V) puts a car on the stage; again to walk where the car stopped ----------
 const rally = createRally({ scene, camera, renderer, dom: renderer.domElement, sunDir: SUN, solids: trees.solids,
-  onExit: () => toggleDrive(), getRes: () => S.res, setRes: (v) => { S.res = v; resize(); save(); ui.syncRes && ui.syncRes(); } });
+  onExit: () => toggleDrive(), getRes: () => S.res, setRes: (v) => { S.res = v; resize(); save(); ui.syncRes(); },
+  getOpt: (k) => S[k], setOpt: (k, v) => { S[k] = v; sun.castShadow = S.shadows; sun.shadow.needsUpdate = true; save(); document.querySelector(`.row[data-key="${k}"]`)?.setAttribute('aria-checked', v); },
+  openGrassEditor: (onClose) => ui.openGrassEditor(onClose) });
 const driveBtn = document.getElementById('driveBtn');
 function toggleDrive() {
   if (rally.active) {
@@ -188,6 +190,7 @@ renderer.setAnimationLoop(() => {
   frames++; acc += ms;
   if (now - lastStats > 500) {
     const info = renderer.info.render;
+    rally.setFps(1000 / (acc / frames));
     ui.stats(`<b>${(1000 / (acc / frames)).toFixed(0)} fps</b> &nbsp;${(acc / frames).toFixed(1)} ms<br>` +
       `${backendName} &nbsp;${renderer.domElement.width}x${renderer.domElement.height}<br>` +
       `Draw calls ${info.drawCalls} &nbsp;Triangles ${(info.triangles / 1000).toFixed(0)}k<br>` +

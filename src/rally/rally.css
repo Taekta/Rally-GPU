@@ -9,7 +9,8 @@
 #rally [hidden] { display: none !important; }
 #rally button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 #rally button:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
-body.driving #topRight, body.driving #stats, body.driving #stick, body.driving #settings, body.driving #grassEd { display: none !important; }
+body.driving #topRight, body.driving #stats, body.driving #stick, body.driving #settings { display: none !important; }
+body.driving #grassEd { z-index: 30; }
 body.driving { touch-action: none; }
 
 /* ---------- menu ---------- */
@@ -86,6 +87,8 @@ body.rfree #rLap, body.rfree #rTime, body.rfree #rBest { display: none; }
 #rHud .tr { position: absolute; right: max(12px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top)); text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 #rTime { font: 600 26px/1 var(--display); font-variant-numeric: tabular-nums; text-shadow: 0 2px 0 rgba(0, 0, 0, .35); }
 #rBest { font: 600 13px var(--display); letter-spacing: 1px; opacity: .9; font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgba(0, 0, 0, .6); }
+#rFps { display: none; font: 600 13px var(--display); letter-spacing: 1px; font-variant-numeric: tabular-nums; background: rgba(0, 0, 0, .45); padding: 2px 7px; border-radius: 4px; white-space: nowrap; }
+body.rshowfps #rFps { display: block; }
 #rMap { width: 80px; height: 80px; background: rgba(0, 0, 0, .32); border-radius: 8px; pointer-events: auto; cursor: pointer; }
 #rWrong { position: absolute; left: 50%; top: 26%; transform: translateX(-50%); background: var(--bad); color: #fff; font: italic 800 26px var(--display); padding: 4px 14px; border-radius: 4px; }
 #rBig { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: #16181c; }
