@@ -97,7 +97,8 @@ const ui = createUI(S, {
 const player = createPlayer(camera, renderer.domElement, ui);
 
 // ---------- rally mode: the Drive button (or V) puts a car on the stage; again to walk where the car stopped ----------
-const rally = createRally({ scene, camera, renderer, dom: renderer.domElement, sunDir: SUN, solids: trees.solids });
+const rally = createRally({ scene, camera, renderer, dom: renderer.domElement, sunDir: SUN, solids: trees.solids,
+  onExit: () => toggleDrive(), getRes: () => S.res, setRes: (v) => { S.res = v; resize(); save(); ui.syncRes && ui.syncRes(); } });
 const driveBtn = document.getElementById('driveBtn');
 function toggleDrive() {
   if (rally.active) {
@@ -109,7 +110,7 @@ function toggleDrive() {
 }
 driveBtn.addEventListener('click', toggleDrive);
 addEventListener('keydown', (e) => { if (e.code === 'KeyV' && !(e.target.closest && e.target.closest('input, textarea'))) toggleDrive(); });
-if (/[?&]drive/.test(location.search)) toggleDrive();
+if (/[?&]drive/.test(location.search)) { toggleDrive(); if (/[?&]drive=go/.test(location.search)) rally.start(); }
 ui.grassEditor(grass.controls, grass.defaults);
 
 function resize() {

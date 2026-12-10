@@ -3,7 +3,7 @@
 // grass and cliff rock are painted by the shader; the wash of the waves on the beach is our toon
 // water's (toon-water.js).
 import * as THREE from 'three/webgpu';
-import { Fn, If, attribute, cameraViewMatrix, vec3, vec4, abs, dot, sqrt, positionWorld, normalWorld, normalWorldGeometry, normalViewGeometry, normalFlat, normalize, vec2, float, mix, smoothstep, max, exp, pow, length, fwidth, sin, floor, fract, time, vertexStage } from 'three/tsl';
+import { Fn, If, attribute, cameraViewMatrix, vec3, vec4, abs, dot, sqrt, positionWorld, normalWorld, normalWorldGeometry, normalViewGeometry, normalFlat, normalize, vec2, float, mix, smoothstep, max, exp, pow, length, fwidth, sin, floor, fract, time, vertexStage, texture } from 'three/tsl';
 import { noiseT, fbmT, hashT } from '../noise.js';
 import { HW } from './stage.js';
 import { rutSample } from '../rally/ruts.js';
@@ -24,6 +24,18 @@ const crackT = Fn(([p]) => {
   }
   return sqrt(d2).sub(sqrt(d1));
 }).setLayout({ name: 'crackT', type: 'float', inputs: [{ name: 'p', type: 'vec2' }] });
+// Close-up sand detail, the photo maps from Driftline Rally (game/assets): tangent normals in R and G, brightness in B.
+// dune-surface = loose wind-blown sand (about 7.5 m across), ground102-packed = packed road grit (about 2 m across).
+function detailMap(file) {
+  const t = new THREE.TextureLoader().load(import.meta.env.BASE_URL + 'textures/' + file);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.colorSpace = THREE.NoColorSpace;
+  return t;
+}
+const LOOSE = detailMap('dune-surface.png'), PACKED = detailMap('ground102-packed.png');
+const windUV = (P) => vec2(P.x.mul(0.58).add(P.y.mul(0.8146)), P.y.mul(0.58).sub(P.x.mul(0.8146)));
+// wind ripples: a long gentle rise and a short steep drop, about 0.7 m apart, wavy, forking where a second set blends in
+const RIP_DIR = [0.86, -0.51];
+const ripProfile = (f) => smoothstep(0.0, 0.62, f).mul(float(1).sub(smoothstep(0.62, 1.0, f)));
 // tyre tracks as a height (m): the groove pressed in, the loose ridge beside it
 const rutH = (P) => { const r = rutSample(P); return r.y.mul(0.04).sub(r.x.mul(0.08)); };
 
@@ -118,7 +130,13 @@ export function createGround(scene) {
     const P = positionWorld.xz, e = 0.09, h0 = rutH(P);
     const near = float(1).sub(smoothstep(0.2, 1.5, fwidth(P.x).add(fwidth(P.y))));
     const gW = vec3(h0.sub(rutH(P.add(vec2(e, 0)))).div(e), 0, h0.sub(rutH(P.add(vec2(0, e)))).div(e)).mul(near);
-    return normalize(base.add(cameraViewMatrix.mul(vec4(gW, 0)).xyz));
+    // photo detail: grit on the road, wind-blown sand elsewhere; fades out before it gets smaller than a pixel
+    const tdist = attribute('gt', 'vec4').x, onRoad = float(1).sub(smoothstep(HW - 0.5, HW + 1.0, tdist));
+    const loose = texture(LOOSE, windUV(P).mul(0.133)), grit = texture(PACKED, P.mul(0.48));
+    const fine = float(1).sub(smoothstep(0.25, 2.5, fwidth(P.x).add(fwidth(P.y))));
+    const dn = mix(loose.xy.sub(0.5).mul(0.55), grit.xy.sub(0.5).mul(0.9), onRoad).mul(fine);
+    const dW = vec3(dn.x, 0, dn.y.negate());
+    return normalize(base.add(cameraViewMatrix.mul(vec4(gW.add(dW), 0)).xyz));
   })();
   const terBase = vertexStage(swashBase(positionWorld.xz, time));
   mat.colorNode = Fn(() => {
@@ -128,10 +146,8 @@ export function createGround(scene) {
     const near = float(1).sub(smoothstep(0.15, 1.2, px)), mid = float(1).sub(smoothstep(1.2, 9.0, px));
     const n1 = noiseT(P.mul(0.05)), n2 = noiseT(P.mul(0.3).add(4.4)), n3 = noiseT(P.mul(0.012).add(9.0));
 
-    // sand: two soft tones, fine wind ripples close by
+    // sand: two soft tones (the wind ripples and grain are added further down, over the road too)
     const sand = mix(SAND, SAND2, smoothstep(0.42, 0.62, noiseT(P.mul(0.022).add(3.0)))).toVar();
-    const ripple = sin(P.x.mul(3.8).add(P.y.mul(1.45)).add(n2.mul(8.5)).add(n1.mul(12)));
-    sand.mulAssign(ripple.mul(0.018).mul(near).mul(smoothstep(0.32, 0.7, n2)).add(1));
     sand.assign(mix(sand, C('#d0ad78'), smoothstep(0.57, 0.83, n1).mul(0.20)));
 
     // where plants start: sand below, patchy dune grass, then full cover
@@ -166,6 +182,11 @@ export function createGround(scene) {
 
     // ---- rally terrain: dry riverbed, salt pan, the stage road, tyre tracks ----
     const gt = attribute('gt', 'vec4'), tdist = gt.x, wadiK = gt.y, panK = gt.z;
+    const roadKv = float(0).toVar();
+    // photo detail in the brightness: loose sand everywhere it is sandy, finer grit on the road (added below)
+    const looseB = texture(LOOSE, windUV(P).mul(0.133)).z, gritB = texture(PACKED, P.mul(0.48)).z, gritB2 = texture(PACKED, P.mul(0.13).add(0.37)).z;
+    const fineD = float(1).sub(smoothstep(0.3, 3.0, px));
+    alb.mulAssign(looseB.sub(0.5).mul(0.30).mul(fineD).mul(float(1).sub(grassK.mul(0.7))).add(1));
     const speck = noiseT(P.mul(7.3)).mul(0.65).add(noiseT(P.mul(2.9).add(5.1)).mul(0.35));
     If(wadiK.greaterThan(0.001), () => {
       const bars = smoothstep(0.56, 0.66, noiseT(vec2(P.x.mul(0.05), P.y.mul(0.11)).add(13.0)));
@@ -185,6 +206,7 @@ export function createGround(scene) {
     If(tdist.lessThan(HW + 4.0), () => {
       const edge = tdist.add(noiseT(P.mul(0.35)).sub(0.5).mul(1.4)).add(noiseT(P.mul(1.7)).sub(0.5).mul(0.35));
       const roadK = float(1).sub(smoothstep(HW - 0.5, HW + 1.0, edge));
+      roadKv.assign(roadK);
       const sandy = max(float(1).sub(grassK), wadiK);
       // laterite gravel on the plain, packed pale sand on dunes, beach and riverbed, a grey crust on the pan
       const gravel = mix(C('#ad7548'), C('#cb986a'), smoothstep(0.3, 0.72, n2)).toVar();
@@ -192,6 +214,7 @@ export function createGround(scene) {
       gravel.assign(mix(gravel, C('#7d5537'), smoothstep(0.3, 0.2, speck).mul(near).mul(0.45)));
       const packed = mix(alb, C('#c6a77a'), 0.28).mul(0.94);
       const road = mix(gravel, packed, sandy).toVar();
+      road.mulAssign(gritB.sub(0.48).mul(0.75).add(gritB2.sub(0.5).mul(0.35)).mul(fineD.mul(0.8).add(0.2)).add(1));
       road.assign(mix(road, panCol.mul(0.93), panK));
       // two worn wheel lines, a loose ridge in the middle, loose stuff at the edges
       const lane = smoothstep(0.5, 0.12, abs(tdist.sub(0.9))).mul(noiseT(vec2(tdist.mul(3.0), P.x.add(P.y).mul(0.08))).mul(0.5).add(0.5));
@@ -202,6 +225,21 @@ export function createGround(scene) {
       alb.assign(mix(alb, mix(alb.mul(1.08), road.mul(1.12), 0.5), berm.mul(0.6)));
       alb.assign(mix(alb, road, roadK));
     });
+    // bold wind ripples on loose sand (dunes, beach, riverbed), never on the road, the pan or under grass
+    {
+      const rQ = vec2(P.x.mul(RIP_DIR[0]).add(P.y.mul(RIP_DIR[1])), P.y.mul(RIP_DIR[0]).sub(P.x.mul(RIP_DIR[1])));
+      const nA = texture(LOOSE, P.mul(0.011)).z, nB = texture(LOOSE, P.mul(0.027).add(0.5)).z;
+      const rPh = rQ.x.mul(2.55).add(nA.mul(7.2)).add(nB.mul(5.0)).add(sin(rQ.y.mul(0.23).add(nA.mul(3.8))).mul(1.3));
+      const rMix = smoothstep(0.35, 0.65, nB);
+      const rH = mix(ripProfile(fract(rPh)), ripProfile(fract(rPh.mul(1.16).add(nB.mul(5.3)))), rMix);
+      const patchR = smoothstep(0.3, 0.62, nA.mul(0.6).add(nB.mul(0.4)));
+      const rAmt = float(1).sub(smoothstep(0.14, 0.43, fwidth(rPh))).mul(float(1).sub(grassK)).mul(float(1).sub(roadKv)).mul(float(1).sub(panK))
+        .mul(smoothstep(-0.2, 1.4, y)).mul(patchR.mul(0.78).add(0.22));
+      alb.mulAssign(rH.sub(0.55).mul(0.24).mul(rAmt).add(1));
+      // fine grain close by: single grains, a little coarser on the road
+      const g18 = P.mul(18.0), speck = hashT(floor(g18)).sub(0.5).mul(float(1).sub(smoothstep(0.35, 0.8, fwidth(g18.x).add(fwidth(g18.y)))));
+      alb.mulAssign(speck.mul(mix(0.09, 0.15, roadKv)).mul(float(1).sub(grassK.mul(0.6))).add(1));
+    }
     {
       const rr = rutSample(P);
       alb.mulAssign(float(1).sub(rr.x.mul(0.34)).add(rr.y.mul(0.07)));

@@ -17,9 +17,9 @@ export function createUI(S, on) {
   const seg = (id, key, cb, parse) => {
     const el = $(id), mark = () => el.querySelectorAll('button').forEach((b) => b.classList.toggle('on', parse(b.dataset.v) === S[key]));
     el.addEventListener('click', (e) => { const v = e.target.dataset.v; if (v === undefined) return; S[key] = parse(v); mark(); cb(S[key]); });
-    mark();
+    mark(); return mark;
   };
-  seg('resSeg', 'res', on.onRes, Number);
+  const markRes = seg('resSeg', 'res', on.onRes, Number);
   // debug: hide or show one kind of thing (not saved)
   $('debugShow').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
@@ -43,6 +43,7 @@ export function createUI(S, on) {
 
   const modeBtn = $('modeBtn');
   return {
+    syncRes: () => markRes(),
     stick: $('stick'), knob: $('knob'), modeBtn,
     onMode(m) {
       modeBtn.textContent = m === 'walk' ? 'Fly' : 'Walk';
