@@ -6,10 +6,10 @@
 //   It moves faster the higher it is, so crossing the whole world is quick and close-up work stays fine.
 // Scrolling or pinching out while walking takes off. The Walk button lands where you are. F switches too.
 import * as THREE from 'three/webgpu';
-import { heightJ, standJ, START } from './world/coast.js';
+import { HALF, heightJ, standJ, START } from './world/coast.js';
 
-const EYE = 1.75, WALK = 4.2, RUN = 9, GRAVITY = 22, EDGE = 495;
-const FLY_MIN = 14, FLY_PER_M = 1.1, FLY_MAX = 260, FLY_FAST = 4, FLY_CLEAR = 1.2, MAX_ALT = 900, FLY_EDGE = 900;
+const EYE = 1.75, WALK = 4.2, RUN = 9, GRAVITY = 22, EDGE = HALF - 17;
+const FLY_MIN = 14, FLY_PER_M = 1.1, FLY_MAX = 260, FLY_FAST = 4, FLY_CLEAR = 1.2, MAX_ALT = 900, FLY_EDGE = HALF - 24;
 
 export function createPlayer(camera, dom, ui) {
   // walker
@@ -19,9 +19,9 @@ export function createPlayer(camera, dom, ui) {
 
   // free camera
   const fly = { pos: new THREE.Vector3(), yaw: 0, pitch: 0, dolly: 0 };
-  let mode = 'walk', enabled = true;   // enabled = false while the rally mode drives the camera
+  let mode = 'walk', enabled = true, rallyFlight = false;
   const keys = new Set(), stick = { x: 0, y: 0 };
-  const tmp = new THREE.Vector3();
+  const tmp = new THREE.Vector3(), lookAngles = new THREE.Euler();
   const floor = (x, z) => Math.max(heightJ(x, z), 0) + FLY_CLEAR;
   const above = () => Math.max(0, fly.pos.y - floor(fly.pos.x, fly.pos.z));
   const zoomBy = (notches) => { fly.dolly += notches * Math.max(3, above() * 0.22); };
@@ -41,13 +41,16 @@ export function createPlayer(camera, dom, ui) {
   addEventListener('keydown', (e) => {
     if (!enabled) return;
     if (e.target.closest && e.target.closest('input, textarea')) return;
+    if (e.code === 'KeyF') {
+      if (!rallyFlight && !e.repeat) mode === 'walk' ? takeOff() : setMode('walk');
+      return;
+    }
     keys.add(e.code);
-    if (e.code === 'KeyF') mode === 'walk' ? takeOff() : setMode('walk');
     if (e.code === 'Space' && mode === 'walk' && onGround) { vy = 6.5; onGround = false; }
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
-  addEventListener('blur', () => keys.clear());
-  ui.modeBtn.addEventListener('click', () => { if (enabled) mode === 'walk' ? takeOff() : setMode('walk'); });
+  addEventListener('blur', clearInput);
+  ui.modeBtn.addEventListener('click', () => { if (enabled && !rallyFlight) mode === 'walk' ? takeOff() : setMode('walk'); });
 
   // wheel: zoom in / out in the air; while walking, scrolling out takes off
   dom.addEventListener('wheel', (e) => {
@@ -62,6 +65,7 @@ export function createPlayer(camera, dom, ui) {
   const pts = new Map(); let pinch = null;
   const spread = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
   dom.addEventListener('pointerdown', (e) => {
+    if (!enabled) return;
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try { dom.setPointerCapture(e.pointerId); } catch {}
     if (pts.size === 2) pinch = spread();
@@ -82,7 +86,7 @@ export function createPlayer(camera, dom, ui) {
     else { fly.yaw -= dx * k; fly.pitch = Math.max(-1.55, Math.min(1.55, fly.pitch - dy * k)); }
   });
   const up = (e) => { pts.delete(e.pointerId); pinch = pts.size === 2 ? spread() : null; };
-  dom.addEventListener('pointerup', up); dom.addEventListener('pointercancel', up);
+  dom.addEventListener('pointerup', up); dom.addEventListener('pointercancel', up); dom.addEventListener('lostpointercapture', up);
 
   // phone stick
   const base = ui.stick, knob = ui.knob;
@@ -94,10 +98,21 @@ export function createPlayer(camera, dom, ui) {
     stick.x = dx / R; stick.y = dy / R;
     knob.style.transform = `translate(${dx}px, ${dy}px)`;
   };
-  base.addEventListener('pointerdown', (e) => { stickId = e.pointerId; base.setPointerCapture(e.pointerId); moveStick(e); e.stopPropagation(); });
+  base.addEventListener('pointerdown', (e) => {
+    if (!enabled || stickId !== null) return;
+    stickId = e.pointerId; base.setPointerCapture(e.pointerId); moveStick(e); e.stopPropagation();
+  });
   base.addEventListener('pointermove', (e) => { if (e.pointerId === stickId) moveStick(e); });
   const endStick = (e) => { if (e.pointerId !== stickId) return; stickId = null; stick.x = stick.y = 0; knob.style.transform = ''; };
   base.addEventListener('pointerup', endStick); base.addEventListener('pointercancel', endStick);
+  base.addEventListener('lostpointercapture', endStick);
+  function clearInput() {
+    keys.clear();
+    for (const id of pts.keys()) if (dom.hasPointerCapture(id)) dom.releasePointerCapture(id);
+    pts.clear(); pinch = null;
+    if (stickId !== null && base.hasPointerCapture(stickId)) base.releasePointerCapture(stickId);
+    stickId = null; stick.x = stick.y = 0; knob.style.transform = '';
+  }
 
   // ---------- free camera ----------
   function flyStep(dt) {
@@ -153,7 +168,19 @@ export function createPlayer(camera, dom, ui) {
     update,
     get mode() { return mode; },
     get enabled() { return enabled; },
-    set enabled(v) { enabled = v; if (!v) keys.clear(); },
+    set enabled(v) { enabled = v; if (!v) clearInput(); },
+    startRallyFlight() {
+      clearInput();
+      lookAngles.setFromQuaternion(camera.quaternion, 'YXZ');
+      const p = camera.position;
+      startFlight(p.x, p.y, p.z, lookAngles.y, lookAngles.x);
+      setMode('fly');
+      rallyFlight = enabled = true;
+    },
+    stopRallyFlight() {
+      rallyFlight = enabled = false;
+      clearInput();
+    },
     get aboveGround() { return camera.position.y - heightJ(camera.position.x, camera.position.z); },
     // for tests and the speed test: put the free camera at x, y, z looking newYaw / newPitch, or the walker at a spot
     place(x, z, y, newYaw, newPitch, newMode) {

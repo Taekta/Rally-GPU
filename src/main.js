@@ -2,7 +2,7 @@
 import * as THREE from 'three/webgpu';
 import { pass, renderOutput } from 'three/tsl';
 import { smaa } from 'three/addons/tsl/display/SMAANode.js';
-import { heightJ, cloudsOn } from './world/coast.js';
+import { heightJ, cloudsOn, PLAIN_TREE, WATERHOLE } from './world/coast.js';
 import { createGround } from './world/ground.js';
 import { createSea } from './world/sea.js';
 import { createTrees } from './world/trees.js';
@@ -11,12 +11,14 @@ import { createAnimals } from './world/animals.js';
 import { createSky, HAZE } from './world/sky.js';
 import { createPlayer } from './player.js';
 import { createUI } from './ui.js';
+import { K, DAY } from './world/look.js';
 import { createRally } from './rally/rally.js';
-import { STAGE } from './world/coast.js';
+import { STAGE, SAFARI } from './world/coast.js';
 
-const S = Object.assign({ shadows: true, clouds: true, trees: true, grass: true, animals: true, aa: true, msaa: !matchMedia('(pointer: coarse)').matches, res: 2 },   // msaa: on for PCs, off for phones (it costs about a quarter of the speed)
+const S = Object.assign({ day: true, shadows: true, clouds: true, trees: true, grass: true, animals: true, aa: true, msaa: !matchMedia('(pointer: coarse)').matches, res: 2 },   // msaa: on for PCs, off for phones (it costs about a quarter of the speed)
   JSON.parse(localStorage.getItem('savannaSettings') || '{}'));
 if (![2, 3, 4].includes(S.res)) S.res = 2;   // 0.75x and 1x were removed (owner 2026-12-09)
+S.day = DAY;   // the light in use on this page (world/look.js); changing it saves and reloads
 const save = () => localStorage.setItem('savannaSettings', JSON.stringify(S));
 
 // ---------- renderer (WebGPU only, no WebGL fallback) ----------
@@ -45,13 +47,15 @@ const backendName = 'WebGPU';
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(HAZE);
-scene.fog = new THREE.Fog(HAZE, 55, 830);
+// Midday keeps the haze too (owner 2026-12-10: "you removed the atmospheric vibe"): far trees pale into the blue air
+const COAST_FOG_NEAR = K(65, 85), COAST_FOG_FAR = K(660, 1050);
+scene.fog = new THREE.Fog(HAZE, COAST_FOG_NEAR, COAST_FOG_FAR);
 const camera = new THREE.PerspectiveCamera(60, 1, 0.2, 14000);
 
 // warm, fairly low sun
-const SUN = new THREE.Vector3(-0.62, 0.40, 0.6).normalize();
-scene.add(new THREE.HemisphereLight('#bfdcff', '#8e6d54', 0.72));
-const sun = new THREE.DirectionalLight('#ffe1b0', 2.52);
+const SUN = new THREE.Vector3(-0.62, K(0.40, 0.98), 0.6).normalize();   // Midday: a high sun, short shadows
+scene.add(new THREE.HemisphereLight(K('#b4cde8', '#d4e9ff'), K('#806c57', '#c49a4c'), K(0.76, 0.9)));
+const sun = new THREE.DirectionalLight(K('#ffd5a4', '#fff3d8'), K(2.52, 2.6));
 sun.castShadow = S.shadows;
 sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -140, right: 140, top: 140, bottom: -140, near: 10, far: 1600 });
@@ -88,6 +92,7 @@ function showAfterDrawing() { for (const o of hiddenNow) o.visible = true; hidde
 // ---------- player and screen controls ----------
 const ui = createUI(S, {
   onToggle(key) {
+    if (key === 'day') { save(); reloadForLight(); return; }
     cloudsOn.value = S.clouds ? 1 : 0; sun.castShadow = S.shadows; sun.shadow.needsUpdate = true;
     save();
   },
@@ -96,11 +101,13 @@ const ui = createUI(S, {
   onBench: () => startBench(),
 });
 const player = createPlayer(camera, renderer.domElement, ui);
+// The light is built into the colours when the page loads, so changing it reloads the page (staying in the car if driving).
+function reloadForLight() { location.search = rally.active ? '?drive' : ''; }
 
 // ---------- rally mode: the Drive button (or V) puts a car on the stage; again to walk where the car stopped ----------
-const rally = createRally({ scene, camera, renderer, dom: renderer.domElement, sunDir: SUN, solids: trees.solids,
+const rally = createRally({ scene, camera, renderer, dom: renderer.domElement, coastPlayer: player, sunDir: SUN, solids: trees.solids, getAnimals: () => animals.list, soloHerd: (home) => animals.setSolo(home), calmHerd: (home, eye) => animals.setCalm(home, eye),
   onExit: () => toggleDrive(), getRes: () => S.res, setRes: (v) => { S.res = v; resize(); save(); ui.syncRes(); },
-  getOpt: (k) => S[k], setOpt: (k, v) => { S[k] = v; if (k === 'msaa') buildPipeline(); sun.castShadow = S.shadows; sun.shadow.needsUpdate = true; save(); document.querySelector(`.row[data-key="${k}"]`)?.setAttribute('aria-checked', v); },
+  getOpt: (k) => S[k], setOpt: (k, v) => { S[k] = v; if (k === 'day') { save(); reloadForLight(); return; } if (k === 'msaa') buildPipeline(); sun.castShadow = S.shadows; sun.shadow.needsUpdate = true; save(); document.querySelector(`.row[data-key="${k}"]`)?.setAttribute('aria-checked', v); },
   openGrassEditor: (onClose) => ui.openGrassEditor(onClose) });
 const driveBtn = document.getElementById('driveBtn');
 function toggleDrive() {
@@ -113,7 +120,21 @@ function toggleDrive() {
 }
 driveBtn.addEventListener('click', toggleDrive);
 addEventListener('keydown', (e) => { if (e.code === 'KeyV' && !(e.target.closest && e.target.closest('input, textarea'))) toggleDrive(); });
+// ?place=plain or ?place=waterhole opens at one of the two picture places (docs/safari-ref), looking at it
+const PLACES = {
+  plain: [PLAIN_TREE[0] - 40, PLAIN_TREE[1] + 24, 3.0, PLAIN_TREE[0] + 4, PLAIN_TREE[1] + 2],        // [eye x, eye z, eye height over the ground, look-at x, z]
+  waterhole: [WATERHOLE[0] - 14, WATERHOLE[1] - 84, 4.6, WATERHOLE[0] + 6, WATERHOLE[1] + 10],
+};
+function goPlace(name) {
+  const p = PLACES[name]; if (!p) return;
+  // the eye is never lower than the same height over the spot looked at, so a rise in between cannot hide it
+  const y = Math.max(heightJ(p[0], p[1]), heightJ(p[3], p[4])) + p[2];
+  player.place(p[0], p[1], y, Math.atan2(-(p[3] - p[0]), -(p[4] - p[1])), name === 'waterhole' ? -0.1 : -0.05, 'fly');
+}
+window.__goPlace = goPlace;
+goPlace(new URLSearchParams(location.search).get('place'));
 if (/[?&]drive/.test(location.search)) { toggleDrive(); if (/[?&]drive=go/.test(location.search)) rally.start(); }
+else if (/[?&]safari/.test(location.search)) { toggleDrive(); rally.startSafari(); }   // straight into the Safari ride
 ui.grassEditor(grass.controls, grass.defaults);
 
 function resize() {
@@ -157,7 +178,7 @@ function benchStep(dt, ms) {
 // ---------- loop ----------
 const shadowAt = new THREE.Vector2(1e9, 0); let shadowBox = 140;
 let last = performance.now(), frames = 0, acc = 0, lastStats = 0;
-window.__savanna = { camera, player, heightJ, scene, animals, rally, STAGE, grass };
+window.__savanna = { camera, player, heightJ, scene, animals, rally, STAGE, SAFARI, grass, trees };
 window.__renderer = renderer;
 renderer.setAnimationLoop(() => {
   const now = performance.now(), ms = now - last; last = now;
@@ -165,9 +186,9 @@ renderer.setAnimationLoop(() => {
   if (bench) benchStep(dt, ms); else if (rally.active) rally.update(dt); else player.update(dt);
 
   // the haze moves back as the camera rises, so zooming out still shows the land
-  { const up = Math.max(0, player.aboveGround); scene.fog.near = 55 + up * 1.2; scene.fog.far = 830 + up * 3.5; }
+  { const up = Math.max(0, player.aboveGround); scene.fog.near = COAST_FOG_NEAR + up * 1.2; scene.fog.far = COAST_FOG_FAR + up * 3.5; }
   trees.update(camera, S.trees);
-  grass.update(camera, S.grass, now / 1000, { mode: rally.active ? 'walk' : player.mode, aboveGround: player.aboveGround, car: rally.active ? rally.car : null, shadows: S.shadows });
+  grass.update(camera, S.grass, now / 1000, { mode: rally.active && !rally.freeCamera ? 'walk' : player.mode, aboveGround: player.aboveGround, car: rally.active ? rally.car : null, shadows: S.shadows });
   animals.update(camera, S.animals, dt, rally.active ? rally.cars : null);
   sky.update(camera, now / 1000);
 

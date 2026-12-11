@@ -9,7 +9,7 @@
 #rally [hidden] { display: none !important; }
 #rally button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 #rally button:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
-body.driving #topRight, body.driving #stats, body.driving #stick, body.driving #settings { display: none !important; }
+body.driving #topRight, body.driving #stats, body.driving:not(.rfreecam) #stick, body.driving #settings { display: none !important; }
 body.driving #grassEd { z-index: 30; }
 body.driving { touch-action: none; }
 
@@ -99,6 +99,19 @@ body.rshowfps #rFps { display: block; }
 #rBtns { position: fixed; left: max(12px, env(safe-area-inset-left)); top: calc(max(10px, env(safe-area-inset-top)) + 86px); display: flex; flex-direction: column; gap: 8px; z-index: 12; }
 #rBtns button { width: 42px; height: 42px; border-radius: 8px; background: var(--panel) !important; border: 1px solid var(--line) !important; font: 600 12px var(--display) !important; letter-spacing: .5px; }
 #rBtns #rFix { font-size: 22px !important; line-height: 1; }
+#rFreeCam { line-height: 1; }
+@media (max-height: 500px) and (orientation: landscape) { #rBtns { flex-direction: row; } }
+
+body.rfreecam :is(#rHud, #rBtns, #rTouch, #rTilt, #rCount, #rPause, #rResult, #rToast) { display: none !important; }
+#rFreeHud { position: fixed; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right)); z-index: 12; display: flex; flex-wrap: wrap; gap: 6px 10px;
+  align-items: center; pointer-events: none; }
+#rFreeHud button, #rFreeHud p { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+#rFreeHud button { min-height: 44px; padding: 0 14px; font-weight: 600; pointer-events: auto; }
+#rFreeHud p { margin: 0; padding: 7px 9px; color: var(--dim); font-size: 13px; }
+#rFreeHud .touch-hint, body.touch #rFreeHud .mouse-hint { display: none; }
+body.touch #rFreeHud .touch-hint { display: block; }
+body.rfreecam #stick { z-index: 11; }
 #rTouch { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; align-items: flex-end;
   padding: 0 max(14px, env(safe-area-inset-left)) max(18px, env(safe-area-inset-bottom)); pointer-events: none; z-index: 12; }
 #rTouch div { display: flex; gap: 12px; pointer-events: auto; }
@@ -124,3 +137,40 @@ body.rshowfps #rFps { display: block; }
   font: 600 16px var(--display); letter-spacing: .8px; pointer-events: none; opacity: 0; transition: opacity .25s; max-width: 90%; text-align: center; z-index: 40; }
 #rToast.on { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { #rToast { transition: none; } }
+
+/* Safari (2026-12-10): no race read-outs; a list of the animals to spot, a Stop / Go button and a Photo button. */
+body.rsafari :is(#rHud .tl, #rHud .tc, #rTime, #rBest, #rWrong, #rTilt) { display: none !important; }
+#rSafari { position: fixed; inset: 0; pointer-events: none; z-index: 12; font-family: var(--display); }
+/* the animal list sits in the pause sheet (behind the cog), not on the picture (owner 2026-12-10: "overcrowded") */
+#rSeen { display: none; }
+body.rsafari #rSeen { display: block; }
+#rSpotList { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0 0; padding: 0; list-style: none; font: 600 15px var(--display); letter-spacing: .4px; white-space: nowrap; }
+#rSpotList li { display: flex; align-items: center; gap: 6px; color: var(--dim); }
+#rSpotList li i { width: 10px; height: 10px; border: 1.5px solid var(--dim); border-radius: 2px; }
+#rSpotList li.got { color: var(--text); }
+#rSpotList li.got i { background: var(--hot); border-color: var(--hot); }
+#rSafari .sbtns { position: absolute; left: max(14px, env(safe-area-inset-left)); right: max(14px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom));
+  display: flex; justify-content: space-between; align-items: flex-end; }
+#rSafari .sbtns button { pointer-events: auto; min-width: 104px; height: 58px; padding: 0 20px; border-radius: 10px; background: var(--panel) !important; border: 1px solid var(--line) !important;
+  font: 700 18px var(--display) !important; letter-spacing: .6px; text-transform: uppercase; white-space: nowrap; }
+#rSafari .sbtns #rPhoto { background: var(--hot) !important; border-color: var(--hot) !important; color: var(--hot-ink) !important; min-width: 128px; }
+#rSafari .sbtns #rHold[aria-pressed="true"] { border-color: var(--hot) !important; color: var(--hot); }
+#rSafari .sbtns #rSelf[aria-pressed="true"] { border-color: var(--hot) !important; color: var(--hot); }
+/* driving yourself: no Stop button; on a phone the row moves up, clear of the steering and gas buttons */
+body.rself #rSafari .sbtns #rHold { display: none; }
+@media (pointer: coarse) { body.rself #rSafari .sbtns { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 104px); } }
+@media (max-width: 480px) { #rSafari .sbtns button { min-width: 88px; padding: 0 12px; } #rSafari .sbtns #rPhoto { min-width: 104px; } }
+body.rfreecam #rSafari { display: none !important; }
+/* A calm Safari screen: one cog (top left), a small quiet map, three modest buttons, and the animal's name low down */
+body.rsafari #rBtns { top: max(10px, env(safe-area-inset-top)); }
+body.rsafari #rBtns :is(#rPauseB, #rFix, #rFreeCam) { display: none; }
+body.rsafari #rMap { width: 58px; height: 58px; opacity: .7; background: rgba(0, 0, 0, .2); }
+body.rsafari #rSafari .sbtns { justify-content: center; gap: 10px; }
+body.rsafari #rSafari .sbtns button { min-width: 84px; height: 46px; padding: 0 16px; font-size: 15px !important; }
+body.rsafari #rSafari .sbtns #rPhoto { min-width: 96px; }
+body.rsafari #rToast { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 62px); width: max-content; max-width: min(92vw, 520px); text-align: center; }
+@media (pointer: coarse) { body.rsafari.rself #rToast { bottom: 46%; } }
+#rFlash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 20; }
+#rFlash.on { animation: rflash .24s ease-out; }
+@keyframes rflash { from { opacity: .5; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #rFlash.on { animation: none; } }

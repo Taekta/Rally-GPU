@@ -4,7 +4,10 @@
 // rolling drag, bumps, dust colour and how deep its marks go come from that.
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { heightJ, landJ, SDg, sampleGroundGrid, STAGE } from '../world/coast.js';
+import { HALF, heightJ, landJ, SDg, sampleGroundGrid, STAGE as ROAD } from '../world/coast.js';
+// the track the cars are on: the rally stage, or the Safari bush track (rally.js picks one when a ride starts)
+let STAGE = ROAD;
+export function useTrack(t) { STAGE = t || ROAD; }
 import { HW } from '../world/stage.js';
 import { noiseJ, ss } from '../noise.js';
 
@@ -16,7 +19,7 @@ const PLAYER_GRIP = 1.25, HCG_P = 0.25, GRIP = 7.2 * 2;
 const STEER_FADE = 30, STEER_RATE = 10;
 const ARC_TURN = 2, ARC_FADE = 25, ARC_YAW = 16, ARC_GRIP = 9, ARC_IN = 7, ARC_OUT = 24;
 const AI_LAT = 0.62, AI_BRK = 0.5, AI_CS = 2.5, AI_YD = 0.3;
-export const EDGE = 498;
+export const EDGE = HALF - 14;
 const tyre = (a) => Math.sin(1.6 * Math.atan(10.7 * a));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const wrapA = (a) => a - Math.round(a / (2 * Math.PI)) * 2 * Math.PI;
@@ -41,7 +44,7 @@ export function surfaceJ(x, z) {
   if (h < -0.28) return SURF.water;
   const o = landJ(x, z), lat = o.lat, wadi = o.wadi, pan = o.pan, rock = o.rock, fresh = o.fresh;
   const sandy = Math.max(1 - ss(2.4, 4.4, h), wadi);
-  const wetLine = x > -512 && x < 512 && z > -512 && z < 512 ? sampleGroundGrid(SDg, x, z) : -100;   // metres to the sea (negative on land)
+  const wetLine = x > -HALF && x < HALF && z > -HALF && z < HALF ? sampleGroundGrid(SDg, x, z) : -100;   // metres to the sea (negative on land)
   if (lat < HW + 0.6) return pan > 0.5 ? SURF.pan : wetLine > -9 ? SURF.wet : sandy > 0.5 ? SURF.packed : SURF.gravel;
   if (pan > 0.5) return SURF.pan;
   if (rock > 0.3) return SURF.rock;
@@ -61,13 +64,23 @@ function carEnv() {   // a small sky / sand picture for reflections on the paint
   if (envTex) return envTex;
   const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128;
   const g = cv.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 128);
-  gr.addColorStop(0, '#5d93d6'); gr.addColorStop(0.42, '#b9d6f2'); gr.addColorStop(0.5, '#f3e6cf'); gr.addColorStop(0.56, '#c9a46e'); gr.addColorStop(1, '#7d5c3a');
+  // Slate sky above an ivory horizon, with ochre reflected from the ground.
+  gr.addColorStop(0, '#56738f');
+  gr.addColorStop(0.42, '#a4b2b6');
+  gr.addColorStop(0.5, '#e7ceb1');
+  gr.addColorStop(0.56, '#ad845d');
+  gr.addColorStop(1, '#634631');
   g.fillStyle = gr; g.fillRect(0, 0, 256, 128);
   envTex = new THREE.CanvasTexture(cv); envTex.mapping = THREE.EquirectangularReflectionMapping; envTex.colorSpace = THREE.SRGBColorSpace;
   return envTex;
 }
 export async function loadTemplate(file) {
   if (tplCache.has(file)) return tplCache.get(file);
+  if (file.endsWith('/bluey/')) {   // the orange 4x4 with Bluey and Bingo: three files and its own set-up (bluey-car.js)
+    const p = import('./bluey-car.js').then((m) => m.loadBlueyCar(file));
+    tplCache.set(file, p);
+    return p;
+  }
   const p = loader.loadAsync(file).then((gltf) => {
     const root = gltf.scene, body = root.getObjectByName('body');
     const ws = ['FL', 'FR', 'RL', 'RR'].map((k) => root.getObjectByName('wheel_' + k));
@@ -101,12 +114,14 @@ export function makeCar(tpl, scene, { isAI = false, name = 'You', paint = null }
   scene.add(g); g.updateMatrixWorld(true);
   for (const w of wheels) { const wd = new THREE.Box3().setFromObject(w.spin).getSize(new THREE.Vector3()).x; w.tw = clamp(wd > 0.05 ? wd : w.R * 0.6, 0.16, 1.1); }
   const bodyBox = new THREE.Box3().setFromObject(body), size = new THREE.Box3().setFromObject(g).getSize(new THREE.Vector3());
-  return {
+  const car = {
     g, body, wheels, bodyBox, size, isAI, name,
     x: 0, y: 0, z: 0, h: 0, vx: 0, vz: 0, vy: 0, vf: 0, vl: 0, pitch: 0, roll: 0, pv: 0, rv: 0, steer: 0, del: 0, contacts: 4, r: 0, ax: 0, ay: 0,
     air: 0, slipR: false, inWater: false, grip: 1, drag: 0, surf: SURF.gravel, inp: { steer: 0, throttle: 0, brake: 0, hand: 0 },
     ti: 0, tdist: 0, lap: 0, prog: 0, half: 0, stuck: 0, hitCd: 0, skill: 1, lane: 0, arcade: false, lastHard: 0, landed: 0,
   };
+  tpl.dress?.(car);   // riders and their little movements (bluey-car.js)
+  return car;
 }
 export function removeCar(c, scene) { scene.remove(c.g); }
 
@@ -277,11 +292,17 @@ export function aiDrive(c) {
     const vc = Math.sqrt(aLat / k), al = Math.sqrt(vc * vc + 2 * brk * dist); if (al < vt) vt = al;
   }
   if (c.tdist > HW) vt = Math.min(vt, 18);
+  if (c.cap != null) vt = Math.min(vt, c.cap);   // Safari: a slow tour speed, 0 = stand still
   const beta = Math.atan2(c.vl, Math.max(Math.abs(c.vf), 5));
   c.inp.steer = clamp(dA * 2.6 + beta * AI_CS - c.r * AI_YD, -1, 1);
   c.inp.throttle = c.vf < vt ? 1 : 0;
   c.inp.brake = c.vf > vt + 2.5 ? 1 - 0.6 * Math.min(1, Math.abs(c.inp.steer)) : 0;
   c.inp.hand = 0;
+  if (c.cap != null) {   // a gentle foot instead of flat out / nothing, so the slow tour does not surge
+    c.inp.throttle = clamp((vt - c.vf) * 0.45, 0, 0.7);
+    c.inp.brake = clamp((c.vf - vt - 0.4) * 0.5, 0, 1);
+    if (c.cap === 0 && Math.abs(c.vf) < 0.6) { c.inp.throttle = 0; c.inp.brake = 1; c.inp.hand = 1; }
+  }
   if (Math.abs(dA) > 1.9 && c.vf < 3) { c.inp.throttle = 0; c.inp.brake = 1; c.inp.steer = -Math.sign(dA); }
 }
 
@@ -293,4 +314,5 @@ export function syncCar(c, dt) {
     if (w.front) w.pivot.rotation.y = c.del;
     w.spin.rotation.x += c.vf / w.R * dt;
   }
+  c.tick?.(c, dt);
 }

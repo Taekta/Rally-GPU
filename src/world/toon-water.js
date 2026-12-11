@@ -17,9 +17,9 @@ export const shoreAmp = uniform(0.6);      // uShoreAmp
 export const shorePeriod = uniform(6.5);   // uShorePeriod (seconds between shore waves)
 export const shoreFoam = uniform(1.0);     // uShoreFoam (0 turns the foam off)
 
-// Sunny Isle palette (toon-presets.js)
+// Muted coastal colors in the original Sunny Isle palette roles.
 export const PALETTE = {
-  shallow: '#72ecd8', mid: '#2cc8d4', deep: '#127fc4', far: '#4b9be0', crest: '#4fdbe6',
+  shallow: '#87cbbb', mid: '#489b9d', deep: '#315f78', far: '#789bac', crest: '#6eb7b2',
   sand: '#f6e2a8', grass: '#6cb44c',
 };
 

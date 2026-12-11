@@ -17,7 +17,9 @@ export const rutCenter = uniform(new THREE.Vector2(1e5, 1e5));   // centre of th
 // Whole-race tracks (owner 2026-12-10 "tyre tracks disappear too fast"): a second, coarser picture of the whole 1 km
 // square (25 cm a pixel on PCs, 50 cm on phones). Every stamp goes into both; it is wiped only when a race starts.
 // Close to the car the sharp picture is used, further away this one, so a lap's tracks are still there next time round.
-const MAP_HALF = 512, MAP_RES = matchMedia('(pointer: coarse)').matches ? 2048 : 4096;
+// Since the 2 km map the road runs out to x = 805, so the picture is a 1280 m square centred on the road's own
+// ground (31 cm a pixel on PCs, 62 cm on phones) instead of the whole map.
+const MAP_HALF = 640, MAP_CX = 405, MAP_CZ = 100, MAP_RES = matchMedia('(pointer: coarse)').matches ? 2048 : 4096;
 const MAP_TEXEL = MAP_HALF * 2 / MAP_RES;
 export const rutMapRT = new THREE.RenderTarget(MAP_RES, MAP_RES, { depthBuffer: false, generateMipmaps: false });
 rutMapRT.texture.minFilter = rutMapRT.texture.magFilter = THREE.LinearFilter;
@@ -32,8 +34,9 @@ export const localRutRange = P => max(abs(P.x.sub(rutCenter.x)), abs(P.y.sub(rut
 
 const wholeRutSample = Fn(([P]) => {
   const result = vec2(0).toVar();
-  If(max(abs(P.x), abs(P.y)).lessThan(MAP_HALF - 2), () => {
-    const uv = vec2(P.x.div(MAP_HALF * 2).add(0.5), float(0.5).sub(P.y.div(MAP_HALF * 2)));
+  const Q = P.sub(vec2(MAP_CX, MAP_CZ));
+  If(max(abs(Q.x), abs(Q.y)).lessThan(MAP_HALF - 2), () => {
+    const uv = vec2(Q.x.div(MAP_HALF * 2).add(0.5), float(0.5).sub(Q.y.div(MAP_HALF * 2)));
     result.assign(texture(rutMapRT.texture, uv).level(0).xy.mul(0.72));
   });
   return result;
@@ -68,7 +71,7 @@ export function createRuts() {
   const clears = Array.from({ length: 48 }, () => { const m = new THREE.Mesh(quad, clearMat); m.frustumCulled = false; m.renderOrder = 1; m.visible = false; scene.add(m); return m; });
   scene.add(stamps);
   // the whole-map copy: the same stamps at their world spots
-  const mapScene = new THREE.Scene(), mapCam = new THREE.OrthographicCamera(-MAP_HALF, MAP_HALF, MAP_HALF, -MAP_HALF, -1, 1);
+  const mapScene = new THREE.Scene(), mapCam = new THREE.OrthographicCamera(MAP_CX - MAP_HALF, MAP_CX + MAP_HALF, MAP_CZ + MAP_HALF, MAP_CZ - MAP_HALF, -1, 1);
   const mapStamps = new THREE.InstancedMesh(stamps.geometry, stampMat, MAX);
   mapStamps.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3);
   mapStamps.frustumCulled = false; mapStamps.count = 0; mapScene.add(mapStamps);

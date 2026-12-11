@@ -29,9 +29,9 @@ export function createDust(scene, sunDir, cap = 2400) {
     // puffs right in front of the lens fade, so the chase camera is not blinded by its own car's dust
     const near = smoothstep(pdata.w.mul(0.25).add(2.0), pdata.w.mul(0.6).add(11.0), length(pdata.xyz.sub(cameraPosition)));
     const a = smoothstep(1.0, 0.25, r.add(n.sub(0.5).mul(0.55))).mul(smoothstep(1.0, 0.82, r)).mul(pcol.w).mul(near);
-    // the side facing the sun is lit, the other in its own shade
-    const lit = max(q.x.mul(sun.x.negate()).add(q.y.mul(sun.y)).mul(0.25).add(0.82), 0.6);
-    const col = mix(pcol.xyz.mul(0.78), pcol.xyz.mul(1.08), lit);
+    // Warm sunlight on the exposed side, cool skylight in the shadow.
+    const lit = max(q.x.mul(sun.x.negate()).add(q.y.mul(sun.y)).mul(0.38).add(0.65), 0.35);
+    const col = mix(pcol.xyz.mul(vec3(0.69, 0.77, 0.91)), pcol.xyz.mul(vec3(1.19, 1.04, 0.83)), lit);
     return vec4(col, a);
   })();
   mat.fog = false;   // the quad is placed in view space, so the usual fog distance would be wrong

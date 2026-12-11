@@ -6,9 +6,10 @@
 import * as THREE from 'three/webgpu';
 import { vec2, vec3, smoothstep, mix, time, uniform } from 'three/tsl';
 import { noiseJ, fbmJ, ss, fbmT } from '../noise.js';
-import { buildStage } from './stage.js';
+import { buildStage, SAFARI_ROUTE } from './stage.js';
+import { K } from './look.js';
 
-export const HALF = 512, CELL = 2, GN = 513;
+export const HALF = 1024, CELL = 2, GN = 1025;
 export const CLIFF_DETAIL = { minX: -512, minZ: -512, maxX: -128, maxZ: -256, step: 1 };
 
 const smax = (a, b, k) => { const h = Math.max(0, Math.min(1, 0.5 + 0.5 * (a - b) / k)); return b + (a - b) * h + k * h * (1 - h); };
@@ -67,6 +68,22 @@ export const WADI = [[530, -340], [468, -205], [425, -112], [345, -50], [250, -2
 export const PAN = [362, -338, 96, 70];
 export const PAN_H = 10.6;
 export const KOPJE = [268, 352];
+// The two places from the owner's pictures (docs/safari-ref), on the new land in the east (2026-12-10):
+// the golden plain with its giant acacia, and the waterhole [x, z, half length, half width].
+export const PLAIN_TREE = [820, -40];
+export const WATERHOLE = [705, 335, 76, 40];
+// Metres outside the waterhole's waterline, along the line from its middle (negative = in the water). The shore is an
+// ellipse with two slow lobes, so it is a lake with bays, not a round pond (owner 2026-12-10: "nicer waterholes").
+export function poolM(x, z) {
+  const dx = x - WATERHOLE[0], dz = z - WATERHOLE[1], a = Math.atan2(dz, dx), dist = Math.hypot(dx, dz);
+  const R = 1 + 0.2 * Math.sin(2 * a + 0.6) + 0.13 * Math.sin(3 * a + 2.0);
+  const q = Math.hypot(dx / WATERHOLE[2], dz / WATERHOLE[3]) / R;
+  return q < 1e-4 ? -1e3 : dist * (1 - 1 / q);
+}
+// the same with the shore's small raggedness: this is the line the land, the sand rim and the animals use
+export const poolShoreM = (x, z) => poolM(x, z) + (noiseJ(x / 21 + 4, z / 21 - 6) - 0.5) * 5;
+let WH_Y = null;   // height of the water in the waterhole; worked out below from the land around it
+export const waterholeY = () => WH_Y;
 export function creekDist(x, z) {
   let dc = 1e9;
   for (let i = 0; i < CREEK.length - 1; i++) dc = Math.min(dc, segDist(x, z, CREEK[i][0], CREEK[i][1], CREEK[i + 1][0], CREEK[i + 1][1]));
@@ -98,7 +115,7 @@ function rockRamp(d, start, run) {
   return (t - lip / 2) / (1 - lip);
 }
 
-const out = { h: 0, d: 0, fresh: 0, rock: 0, wadi: 0, pan: 0, lat: 1e3 };
+const out = { h: 0, d: 0, fresh: 0, rock: 0, wadi: 0, pan: 0, pool: 0, thin: 0, lat: 1e3, slat: 1e3 };
 // everything about a spot: height, distance inland, how near the lagoon (fresh), how rocky
 function baseLandJ(x, z) {
   const d = coastD(x, z);
@@ -116,8 +133,21 @@ function baseLandJ(x, z) {
     const hr = Math.hypot(x - HILL[0], z - HILL[1]) + (noiseJ(x / 40, z / 40) - 0.5) * 30;
     h += 13 * Math.exp(-((hr / 105) ** 2));                                                   // lookout hill
   }
-  let rock = 0, wadi = 0, pan = 0;
+  let rock = 0, wadi = 0, pan = 0, pool = 0, poolFresh = 0, thin = 0;
   if (d > 0) {
+    // waterhole: the land eases down to a level bank just above the water, the pool floor is under it; a ring of
+    // short green grass round it (fresh), and no tall grass, bushes or trees in the water (pool)
+    if (WH_Y !== null && Math.abs(x - WATERHOLE[0]) < 330 && Math.abs(z - WATERHOLE[1]) < 300) {
+      const m = poolShoreM(x, z);
+      h = h + (WH_Y + 0.3 + Math.max(0, m - 12) * 0.012 - h) * ss(70, 16, m);
+      // a short beach down to the waterline, a shallow shelf for wading, then the deep middle
+      // (the land must cross the water's level at a clear slope: where it only touched it, the waterline came out jagged)
+      h -= 0.55 * ss(3, -2.5, m) + 0.13 * ss(-2.5, -8, m) + 0.8 * ss(-8, -22, m);
+      pool = ss(30, 15, m);
+      // the green bank reaches out unevenly, in tongues and bays, not as a ring of one width
+      poolFresh = ss(56, 16, m + (noiseJ(x / 45 + 9, z / 45 + 2) - 0.5) * 44 + (noiseJ(x / 11 - 3, z / 11 + 7) - 0.5) * 9);
+      thin = ss(115, 45, m);   // round the waterhole the tall grass thins to scattered patches (picture 2), so the animals stand clear
+    }
     // salt pan: a level white floor sunk a little into the plain, with a soft rim
     const q = Math.hypot((x - PAN[0]) / PAN[2], (z - PAN[1]) / PAN[3]) + (noiseJ(x / 38 + 6, z / 38 - 2) - 0.5) * 0.28;
     pan = ss(1.0, 0.86, q);
@@ -206,13 +236,17 @@ function baseLandJ(x, z) {
       fresh = Math.max(ss(60, 12, dc), ss(2.3, 1.1, q)) * ss(-5, 25, d);
     }
   }
-  out.h = h; out.d = d; out.fresh = fresh; out.rock = rock; out.wadi = wadi; out.pan = pan; out.lat = 1e3;
+  out.h = h; out.d = d; out.fresh = Math.max(fresh, poolFresh); out.rock = rock; out.wadi = wadi; out.pan = pan; out.pool = pool; out.thin = thin; out.lat = 1e3; out.slat = 1e3;
   return out;
 }
+WH_Y = baseLandJ(WATERHOLE[0], WATERHOLE[1]).h - 0.5;
 // the rally stage, laid over the land above; landJ is the land with the road cut in
-export const STAGE = buildStage(baseLandJ, creekDist);
+export const STAGE = buildStage(baseLandJ, creekDist, HALF);
+// the Safari bush track: not cut into the land, only painted (ground.js) and kept clear of grass, trees and rocks
+export const SAFARI = buildStage(baseLandJ, creekDist, HALF, SAFARI_ROUTE, []);
 export function landJ(x, z) {
   const o = baseLandJ(x, z);
+  o.slat = SAFARI.trackAt(x, z).dist;   // metres to the Safari track (1000 = far)
   const t = STAGE.trackAt(x, z);
   if (t.i >= 0) {
     o.lat = t.dist;
@@ -295,7 +329,8 @@ export const START = { x: -58, z: 170, yaw: 0.43 };
 
 // ---------- colours and moving cloud shadows ----------
 export const C = (hex) => { const c = new THREE.Color(hex); return vec3(c.r, c.g, c.b); };
-export const WIND = new THREE.Vector2(8, 3);
+export const WIND = new THREE.Vector2(4.5, 1.8);
 export const cloudsOn = uniform(1);
-export const cloudShadowT = (p) => smoothstep(0.5, 0.58, fbmT(p.sub(vec2(WIND.x, WIND.y).mul(time)).div(900), 3)).mul(cloudsOn);
-export const sunTint = (p) => mix(vec3(1.08, 1.03, 0.88), vec3(0.62, 0.62, 0.78), cloudShadowT(p));
+// Broad breaks in the cloud cover move across the stage using the same three noise octaves.
+export const cloudShadowT = (p) => smoothstep(0.43, 0.65, fbmT(p.sub(vec2(WIND.x, WIND.y).mul(time)).div(460), 3)).mul(cloudsOn);
+export const sunTint = (p) => mix(vec3(...K([1.10, 1.02, 0.88], [1.05, 1.02, 0.95])), vec3(...K([0.66, 0.72, 0.84], [0.74, 0.79, 0.90])), cloudShadowT(p));

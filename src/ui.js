@@ -1,4 +1,5 @@
 // Screen controls: stats, Settings panel (bottom sheet on phones), Walk / Map button, phone stick. (Interim: to be moved onto the Z Draw menu kit, see QUEUE.md.)
+import { DAY } from './world/look.js';
 const $ = (id) => document.getElementById(id);
 
 export function createUI(S, on) {
@@ -52,8 +53,11 @@ export function createUI(S, on) {
     },
     // controls come from createGrass(); values are saved in localStorage 'savannaGrass'
     grassEditor(controls, defaults) {
-      const saved = JSON.parse(localStorage.getItem('savannaGrass') || '{}');
-      const store = () => localStorage.setItem('savannaGrass', JSON.stringify(Object.fromEntries(controls.filter((k) => !k.temp).map((k) => [k.key, k.get()]))));   // temp = a test switch, never saved
+      // Each light keeps its own grass settings. Midday starts from the Evening ones, without their colours.
+      const GKEY = DAY ? 'savannaGrassDay' : 'savannaGrass';
+      let saved = JSON.parse(localStorage.getItem(GKEY) || 'null');
+      if (!saved) { saved = JSON.parse(localStorage.getItem('savannaGrass') || '{}'); if (DAY) for (const k of ['savFoot', 'savTip', 'lagFoot', 'lagTip', 'bright', 'shadow']) delete saved[k]; }
+      const store = () => localStorage.setItem(GKEY, JSON.stringify(Object.fromEntries(controls.filter((k) => !k.temp).map((k) => [k.key, k.get()]))));   // temp = a test switch, never saved
       const fmt = (k, v) => (k.step >= 1 ? String(Math.round(v)) : Number(v).toFixed(2));
       const rows = $('grassRows'), tabs = $('grassTabs'), inputs = [];
       const groups = [...new Set(controls.map((k) => k.group))];

@@ -7,7 +7,8 @@ import { Fn, If, attribute, cameraViewMatrix, vec3, vec4, abs, dot, sqrt, positi
 import { noiseT, fbmT, hashT } from '../noise.js';
 import { HW } from './stage.js';
 import { localRutRange, localRutSample, RUT_WIN, rutSample } from '../rally/ruts.js';
-import { HALF, CELL, GN, CLIFF_DETAIL, Hg, Fg, Rg, SDg, Tg, Wg, Pg, shelterAt, landJ, heightJ, sampleGroundGrid, sunTint, C, STAGE } from './coast.js';
+import { HALF, CELL, GN, CLIFF_DETAIL, Hg, Fg, Rg, SDg, Tg, Wg, Pg, shelterAt, landJ, heightJ, sampleGroundGrid, sunTint, C, STAGE, SAFARI, WATERHOLE, poolShoreM } from './coast.js';
+import { K } from './look.js';
 import { wNoise, rs, aaStep, foamLace, scallop, swashBase, toonSwash, shoreFoam, PALETTE } from './toon-water.js';
 
 export const SAND_HEX = '#f2e0b7';
@@ -37,14 +38,14 @@ const windUV = (P) => vec2(P.x.mul(0.58).add(P.y.mul(0.8146)), P.y.mul(0.58).sub
 const RIP_DIR = [0.86, -0.51];
 const ripProfile = (f) => smoothstep(0.0, 0.62, f).mul(float(1).sub(smoothstep(0.62, 1.0, f)));
 // tyre tracks as a height (m): the groove pressed in, the loose ridge beside it
-const rutH = (P) => { const r = localRutSample(P); return r.y.mul(0.04).sub(r.x.mul(0.08)); };
+const rutH = (P) => { const r = localRutSample(P); return r.y.mul(0.007).sub(r.x.mul(0.018)); };
 
 // grid lines of the coarse outer sheet: every 64 m across the square, then wider and wider
 export const RING = (() => {
   const l = [];
-  for (let x = -448; x <= 448; x += 64) l.push(x);
-  l.push(512); l.unshift(-512);
-  for (let s = 64, x = 512; x < 6000;) { s *= 1.3; x = Math.min(6000, x + s); l.push(x); l.unshift(-x); }
+  for (let x = -(HALF - 64); x <= HALF - 64; x += 64) l.push(x);
+  l.push(HALF); l.unshift(-HALF);
+  for (let s = 64, x = HALF; x < 6000;) { s *= 1.3; x = Math.min(6000, x + s); l.push(x); l.unshift(-x); }
   return l;
 })();
 
@@ -55,7 +56,7 @@ function pieceGeometry(i0, j0) {
   const step = fine ? CLIFF_DETAIL.step : CELL;
   const count = PIECE * CELL / step;
   const n = count + 1;
-  const pos = new Float32Array(n * n * 3), nor = new Float32Array(n * n * 3), gd = new Float32Array(n * n * 3), gt = new Float32Array(n * n * 4), idx = [];
+  const pos = new Float32Array(n * n * 3), nor = new Float32Array(n * n * 3), gd = new Float32Array(n * n * 3), gt = new Float32Array(n * n * 4), gs = new Float32Array(n * n), gp = new Float32Array(n * n), idx = [];
   const hAt = (i, j) => Hg[Math.min(GN - 1, Math.max(0, j)) * GN + Math.min(GN - 1, Math.max(0, i))];
   let any = false;
   for (let b = 0, v = 0; b < n; b++) for (let a = 0; a < n; a++, v++) {
@@ -77,6 +78,11 @@ function pieceGeometry(i0, j0) {
     const wadiV = fine ? lo.wadi : Wg[k], panV = fine ? lo.pan : Pg[k], latV = fine ? Math.min(lo.lat, 60) : Tg[k];
     const tr = latV < 30 ? STAGE.trackAt(x, z) : null;
     gt.set([latV, wadiV, panV, tr && tr.i >= 0 ? Math.max(-60, Math.min(60, tr.lat)) : 60], v * 4);
+    // gs = signed metres from the Safari bush track's centre line (30 = far)
+    const st = SAFARI.trackAt(x, z);
+    gs[v] = st.i >= 0 ? Math.max(-30, Math.min(30, st.lat)) : 30;
+    // gp = metres outside the waterhole's waterline (60 = far)
+    gp[v] = Math.abs(x - WATERHOLE[0]) < 190 && Math.abs(z - WATERHOLE[1]) < 160 ? Math.max(-60, Math.min(60, poolShoreM(x, z))) : 60;
   }
   for (let b = 0; b < count; b++) for (let a = 0; a < count; a++) {
     const p = b * n + a, q = p + 1, r = p + n, s = r + 1;
@@ -89,6 +95,8 @@ function pieceGeometry(i0, j0) {
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   g.setAttribute('gd', new THREE.BufferAttribute(gd, 3));
+  g.setAttribute('gs', new THREE.BufferAttribute(gs, 1));
+  g.setAttribute('gp', new THREE.BufferAttribute(gp, 1));
   g.setAttribute('gt', new THREE.BufferAttribute(gt, 4));
   g.setIndex(idx);
   g.computeBoundingSphere();
@@ -102,12 +110,12 @@ function ringGeometry() {
     gt.set([Math.min(o.lat, 60), o.wadi, o.pan, Math.min(o.lat, 60)], v * 4);
     const e = 6, nx = landJ(x - e, z).h - landJ(x + e, z).h, nz = landJ(x, z - e).h - landJ(x, z + e).h, l = Math.hypot(nx, 2 * e, nz);
     // inside the square the sheet dips under the detailed ground
-    const m = Math.max(Math.abs(x), Math.abs(z)), drop = m <= 448 ? 8 : m <= 512 ? 1.5 : 0;
+    const m = Math.max(Math.abs(x), Math.abs(z)), drop = m <= HALF - 64 ? 8 : m <= HALF ? 1.5 : 0;
     pos.set([x, h - drop, z], v * 3); nor.set([nx / l, 2 * e / l, nz / l], v * 3);
     gd.set([h < 0 ? 200 : -200, fresh, rock], v * 3);
   }
   for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
-    if (Math.max(Math.abs(L[i]), Math.abs(L[i + 1]), Math.abs(L[j]), Math.abs(L[j + 1])) <= 448) continue;
+    if (Math.max(Math.abs(L[i]), Math.abs(L[i + 1]), Math.abs(L[j]), Math.abs(L[j + 1])) <= HALF - 64) continue;
     const p = j * n + i, q = p + 1, r = p + n, s = r + 1;
     if (Math.max(pos[p * 3 + 1], pos[q * 3 + 1], pos[r * 3 + 1], pos[s * 3 + 1]) < -1.5) continue;
     idx.push(p, r, q, q, r, s);
@@ -117,6 +125,8 @@ function ringGeometry() {
   g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   g.setAttribute('gd', new THREE.BufferAttribute(gd, 3));
   g.setAttribute('gt', new THREE.BufferAttribute(gt, 4));
+  g.setAttribute('gs', new THREE.BufferAttribute(new Float32Array(n * n).fill(30), 1));   // no Safari track out here
+  g.setAttribute('gp', new THREE.BufferAttribute(new Float32Array(n * n).fill(60), 1));   // and no waterhole
   g.setIndex(idx);
   return g;
 }
@@ -178,29 +188,29 @@ export function createGround(scene) {
     const patch = noiseT(P.mul(0.11).add(7.0)).mul(0.7).add(noiseT(P.mul(0.4)).mul(0.3));
     const grassK = aaStep(0.5, smoothstep(2.0, 5.2, g).mul(1.6).sub(0.3).add(patch.sub(0.5).mul(0.9)));
 
-    // grass colours: pale olive on the dunes, gold with yellow and olive patches inland, green by the lagoon
-    const coastal = mix(C('#bdac67'), C('#89994f'), smoothstep(0.35, 0.69, n1));
-    const gold = mix(C('#c99548'), C('#e1b45f'), smoothstep(0.32, 0.68, fbmT(P.div(180), 3))).toVar();
-    gold.assign(mix(gold, C('#e9c978'), smoothstep(0.6, 0.8, noiseT(P.div(420).add(3.3))).mul(0.8)));
-    gold.assign(mix(gold, C('#9d9d57'), smoothstep(0.66, 0.84, noiseT(P.div(260).add(9.1))).mul(0.55)));
+    // Grass colours: olive coastal roots, dry straw inland and greener ground by the lagoon
+    const coastal = mix(C(K('#ad9e74', '#d2ad52')), C(K('#81855b', '#9c9a3c')), smoothstep(0.35, 0.69, n1));
+    const gold = mix(C(K('#9f8656', '#c98a1c')), C(K('#c0a16e', '#e3a428')), smoothstep(0.32, 0.68, fbmT(P.div(180), 3))).toVar();
+    gold.assign(mix(gold, C(K('#d6bd8e', '#f0b83c')), smoothstep(0.6, 0.8, noiseT(P.div(420).add(3.3))).mul(0.8)));
+    gold.assign(mix(gold, C(K('#898657', '#b8921f')), smoothstep(0.66, 0.84, noiseT(P.div(260).add(9.1))).mul(0.55)));
     // clear patches on the plain: red earth, pale straw, olive scrub
     // The earth patch is turned and bent first, so its edges wander instead of running dead straight
     // north-south or east-west (owner 2026-12-09: a ruler-straight bare strip in the grass). grass.js copies this.
     const bend = vec2(noiseT(P.div(19).add(vec2(40.0, 3.0))), noiseT(P.div(19).add(vec2(-7.0, 50.0)))).sub(0.5).mul(30.0);
     const PE = vec2(P.x.mul(0.8).sub(P.y.mul(0.6)), P.x.mul(0.6).add(P.y.mul(0.8))).add(bend);
-    const earth = smoothstep(0.60, 0.635, noiseT(PE.div(46).add(11.0)).mul(0.75).add(noiseT(P.div(9).add(2.0)).mul(0.25)));
-    const straw = smoothstep(0.61, 0.645, noiseT(P.div(70).add(21.0)).mul(0.8).add(noiseT(P.div(13).add(5.0)).mul(0.2)));
-    const scrub = smoothstep(0.63, 0.665, noiseT(P.div(30).add(31.0)).mul(0.75).add(noiseT(P.div(7).add(8.0)).mul(0.25)));
-    gold.assign(mix(gold, C('#f1d98f'), straw.mul(0.6)));
-    gold.assign(mix(gold, C('#a9a251'), scrub.mul(0.6)));
-    gold.assign(mix(gold, C('#c4844c'), earth.mul(0.6)));
+    const earth = smoothstep(0.575, 0.67, noiseT(PE.div(46).add(11.0)).mul(0.75).add(noiseT(P.div(9).add(2.0)).mul(0.25)));
+    const straw = smoothstep(0.585, 0.68, noiseT(P.div(70).add(21.0)).mul(0.8).add(noiseT(P.div(13).add(5.0)).mul(0.2)));
+    const scrub = smoothstep(0.605, 0.70, noiseT(P.div(30).add(31.0)).mul(0.75).add(noiseT(P.div(7).add(8.0)).mul(0.25)));
+    gold.assign(mix(gold, C(K('#d7c18c', '#f4c450')), straw.mul(0.42)));
+    gold.assign(mix(gold, C(K('#8d895e', '#aa9a2a')), scrub.mul(0.42)));
+    gold.assign(mix(gold, C(K('#aa815e', '#cf8422')), earth.mul(0.45)));
     const grass = mix(coastal, gold, smoothstep(4.0, 10.0, y.add(n3.sub(0.5).mul(7.0)))).toVar();
-    grass.assign(mix(grass, C('#6d914f'), smoothstep(0.15, 0.7, fresh.add(n1.sub(0.5).mul(0.3))).mul(0.9)));
+    grass.assign(mix(grass, C(K('#687f55', '#6aa524')), smoothstep(0.15, 0.7, fresh.add(n1.sub(0.5).mul(0.3))).mul(0.9)));
     // combed strokes in the grass, fading with distance
     const q = vec2(P.x.mul(0.93).add(P.y.mul(0.37)), P.y.mul(0.93).sub(P.x.mul(0.37)));
     grass.mulAssign(noiseT(vec2(q.x.div(0.7), q.y.div(3.2))).sub(0.5).mul(near).add(noiseT(vec2(q.x.div(5.0), q.y.div(24.0))).sub(0.5).mul(mid)).mul(0.2).add(1.0));
     const dry = smoothstep(0.54, 0.77, patch.add(n3.sub(0.5).mul(0.36))).mul(float(1).sub(fresh.mul(0.8)));
-    grass.assign(mix(grass, C('#c6a66d'), dry.mul(0.30)));
+    grass.assign(mix(grass, C(K('#b59e75', '#e2a634')), dry.mul(0.30)));
     const alb = mix(sand, grass, grassK).toVar();
 
     // ---- rally terrain: dry riverbed, salt pan, the stage road, tyre tracks ----
@@ -213,8 +223,8 @@ export function createGround(scene) {
     const speck = noiseT(P.mul(7.3)).mul(0.65).add(noiseT(P.mul(2.9).add(5.1)).mul(0.35));
     If(wadiK.greaterThan(0.001), () => {
       const bars = smoothstep(0.56, 0.66, noiseT(vec2(P.x.mul(0.05), P.y.mul(0.11)).add(13.0)));
-      const wsand = mix(C('#ead6aa'), C('#d4b884'), smoothstep(0.3, 0.7, n2)).toVar();
-      wsand.assign(mix(wsand, mix(C('#a3917a'), C('#c2ad8d'), speck), bars.mul(0.75)));
+      const wsand = mix(C('#d6c5a8'), C('#baaa90'), smoothstep(0.3, 0.7, n2)).toVar();
+      wsand.assign(mix(wsand, mix(C('#92897a'), C('#aea08a'), speck), bars.mul(0.75)));
       wsand.mulAssign(float(1).sub(smoothstep(0.7, 0.82, speck).mul(near).mul(0.22)));
       alb.assign(mix(alb, wsand, wadiK));
     });
@@ -231,50 +241,76 @@ export function createGround(scene) {
     If(tdist.lessThan(HW + 4.0), () => {
       const lat = abs(gt.w);   // exact metres from the centre line
       const wobA = noiseT(P.mul(0.21)).sub(0.5), wobB = noiseT(P.mul(0.9).add(3.0)).sub(0.5);
-      const edge = lat.add(noiseT(P.mul(0.35)).sub(0.5).mul(1.4)).add(noiseT(P.mul(1.7)).sub(0.5).mul(0.35));
-      const roadK = float(1).sub(aaStep(HW + 0.15, edge));
+      const edge = lat.add(noiseT(P.mul(0.35)).sub(0.5).mul(0.8)).add(noiseT(P.mul(1.7)).sub(0.5).mul(0.22));
+      const roadK = float(1).sub(aaStep(HW, edge));
       roadKv.assign(roadK);
       const sandy = max(float(1).sub(grassK), wadiK);
       // laterite gravel on the plain, packed pale sand on dunes, beach and riverbed, a grey crust on the pan
-      const gravel = mix(C('#b3774a'), C('#cd9767'), smoothstep(0.3, 0.72, n2)).toVar();
-      gravel.assign(mix(gravel, C('#a56a42'), smoothstep(0.55, 0.75, noiseT(P.mul(0.07).add(20.0))).mul(0.5)));   // darker damp stretches
-      const packed = mix(alb, C('#c6a77a'), 0.28).mul(0.94);
+      const gravel = mix(C('#a68164'), C('#bb9475'), smoothstep(0.3, 0.72, n2)).toVar();
+      gravel.assign(mix(gravel, C('#86796b'), smoothstep(0.55, 0.75, noiseT(P.mul(0.07).add(20.0))).mul(0.58)));   // darker damp stretches
+      const packed = mix(alb, C('#bca989'), 0.28).mul(0.94);
       const road = mix(gravel, packed, sandy).toVar();
-      road.mulAssign(gritB.sub(0.48).mul(0.55).add(gritB2.sub(0.5).mul(0.3)).mul(fineD.mul(0.8).add(0.2)).add(1));
+      road.mulAssign(gritB.sub(0.48).mul(0.44).add(gritB2.sub(0.5).mul(0.24)).mul(fineD.mul(0.8).add(0.2)).add(1));
       road.assign(mix(road, panCol.mul(0.93), panK));
       const firm = float(1).sub(panK.mul(0.7));   // the salt pan keeps only faint tracks
       // long streaks that follow the road
       const streak = noiseT(vec2(lat.mul(2.6), P.x.add(P.y).mul(0.05))).mul(0.6).add(noiseT(vec2(lat.mul(7.0).add(4.0), P.x.sub(P.y).mul(0.09))).mul(0.4));
       road.mulAssign(streak.sub(0.5).mul(0.2).mul(mid).add(1));
-      // two packed wheel tracks: darker and redder, with a thin polished line where the tyres run
-      const tLat = lat.sub(0.95).add(wobA.mul(0.3));
-      const track = smoothstep(0.62, 0.3, abs(tLat)).mul(streak.mul(0.5).add(0.65)).mul(firm);
-      road.assign(mix(road, road.mul(mix(vec3(0.74, 0.66, 0.6), vec3(0.86, 0.84, 0.8), sandy)), track));
+      // Two dry, compacted wheel tracks with a faint worn centre
+      const tLat = lat.sub(0.8).add(wobA.mul(0.2));
+      const track = smoothstep(0.45, 0.18, abs(tLat)).mul(streak.mul(0.5).add(0.65)).mul(firm);
+      road.assign(mix(road, road.mul(mix(vec3(0.86, 0.82, 0.80), vec3(0.93, 0.90, 0.87), sandy)), track));
       const shine = smoothstep(0.13, 0.05, abs(tLat.add(wobB.mul(0.12)))).mul(near.mul(0.6).add(0.4)).mul(firm);
-      road.assign(mix(road, road.mul(1.22), shine.mul(0.55)));
+      road.assign(mix(road, road.mul(1.04), shine.mul(0.44)));
       // the loose crown between the tracks, and loose gravel thrown to the edges
       const crown = smoothstep(0.55, 0.2, lat.add(wobA.mul(0.35))).mul(firm);
-      const windrow = smoothstep(HW - 1.7, HW - 0.5, lat.add(wobA.mul(0.8))).mul(firm);
+      const windrow = smoothstep(HW - 1.05, HW - 0.25, lat.add(wobA.mul(0.8))).mul(firm);
       const looseK = max(crown, windrow);
-      road.assign(mix(road, mix(road.mul(1.16), C('#dcbc90'), 0.35), looseK.mul(0.75)));
+      road.assign(mix(road, mix(road.mul(1.13), C('#cdb491'), 0.35), looseK.mul(0.75)));
       // pebbles: thick on the crown and at the edges, few in the wheel tracks
       const dens = mix(float(0.22), float(0.8), looseK).mul(float(1).sub(track.mul(0.8)));
-      const pA = pebbles(P, 5.5, 0.0, dens), pB = pebbles(P, 2.3, 40.0, dens.mul(looseK.mul(0.6).add(0.12)));
+      const pA = pebbles(P, 8.0, 0.0, dens), pB = pebbles(P, 4.4, 40.0, dens.mul(looseK.mul(0.4).add(0.08)));
       const stone = max(pA.x, pB.x), stShade = max(pA.y, pB.y).mul(float(1).sub(stone));
       const stLit = mix(pA.z, pB.z, smoothstep(0.0, 0.01, pB.x));
-      const stoneCol = mix(mix(C('#9a7352'), C('#b4a08a'), smoothstep(0.3, 0.7, speck)), mix(C('#ecd6b0'), C('#f3ead9'), smoothstep(0.3, 0.7, speck)), stLit);
-      road.mulAssign(float(1).sub(stShade.mul(0.34)));
+      const stoneCol = mix(mix(C('#947a60'), C('#b1a18b'), smoothstep(0.3, 0.7, speck)), mix(C('#d4bd9a'), C('#e0d0b5'), smoothstep(0.3, 0.7, speck)), stLit);
+      road.mulAssign(float(1).sub(stShade.mul(0.21)));
       road.assign(mix(road, mix(stoneCol, packed.mul(mix(0.8, 1.15, stLit)), sandy.mul(0.6)), stone.mul(firm.mul(0.9).add(0.1))));
       // a low bank of thrown gravel outside the edge, and a dark line where the grass begins
-      const berm = exp(edge.sub(HW + 1.3).div(1.0).pow(2.0).negate()).mul(float(1).sub(roadK));
+      const berm = exp(edge.sub(HW + 0.65).div(0.58).pow(2.0).negate()).mul(float(1).sub(roadK));
       alb.assign(mix(alb, mix(alb.mul(1.08), road.mul(1.12), 0.5), berm.mul(0.6)));
       alb.mulAssign(float(1).sub(smoothstep(0.5, 0.0, abs(edge.sub(HW + 0.4))).mul(float(1).sub(roadK)).mul(grassK).mul(0.22)));
       // bigger stones thrown onto the verge: painted like the pebbles, so no rock on or beside the road uses any triangles
       // (owner 2026-12-10: "ensure the rocks on the road dont use any tris")
-      const pV = pebbles(P, 1.7, 80.0, berm.mul(0.55).add(0.05)), vOn = float(1).sub(roadK).mul(smoothstep(HW + 3.6, HW + 2.4, edge));
+      const pV = pebbles(P, 3.3, 80.0, berm.mul(0.38).add(0.04)), vOn = float(1).sub(roadK).mul(smoothstep(HW + 2.1, HW + 1.25, edge));
       alb.mulAssign(float(1).sub(pV.y.mul(float(1).sub(pV.x)).mul(vOn).mul(0.36)));
-      alb.assign(mix(alb, mix(C('#8f6d50'), mix(C('#d8c09c'), C('#efe2c8'), smoothstep(0.3, 0.7, speck)), pV.z), pV.x.mul(vOn)));
+      alb.assign(mix(alb, mix(C('#88775e'), mix(C('#c7ae8c'), C('#dcc9ad'), smoothstep(0.3, 0.7, speck)), pV.z), pV.x.mul(vOn)));
       alb.assign(mix(alb, road, roadK));
+    });
+    // ---- the waterhole's shore (owner's pictures 2026-12-10): pale sand at the waterline, darker damp earth behind
+    // it, then the green bank ----
+    const pm = attribute('gp', 'float');
+    If(pm.lessThan(18.0), () => {
+      const e = pm.add(noiseT(P.mul(0.27).add(12.0)).sub(0.5).mul(2.4));
+      const mudK = float(1).sub(smoothstep(6.5, 13.0, e));
+      const sandK = float(1).sub(smoothstep(2.2, 5.0, e));
+      const mud = mix(C(K('#75644a', '#86683f')), C(K('#8a7758', '#9c7a4b')), noiseT(P.mul(0.9).add(3.0)));
+      alb.assign(mix(alb, mud, mudK.mul(0.88)));
+      alb.assign(mix(alb, mix(C(K('#c9b78f', '#efd596')), C(K('#b9a67e', '#dcbd7e')), smoothstep(1.5, 4.5, e)), sandK));
+    });
+    // ---- the Safari bush track (owner 2026-12-10: "less traveled roads, more natural"): no built road, only two worn
+    // wheel ruts through the grass with a strip of trampled grass between and beside them ----
+    const sLat = attribute('gs', 'float');
+    If(abs(sLat).lessThan(4.0), () => {
+      const wA = noiseT(P.mul(0.13).add(31.0)).sub(0.5), wB = noiseT(P.mul(0.8).add(9.0)).sub(0.5);
+      const sa = abs(sLat.add(wA.mul(0.55)));                        // the pair of ruts wanders a little
+      const rut = float(1).sub(smoothstep(0.17, 0.5, abs(sa.sub(0.8)).add(wB.mul(0.16))));
+      const strip = float(1).sub(smoothstep(1.3, 2.7, sa.add(wB.mul(0.7))));
+      const worn = noiseT(P.mul(0.045).add(70.0)).mul(0.55).add(0.55).min(1.0);   // fainter in places
+      const off = float(1).sub(roadKv);
+      const tramp = mix(alb, C(K('#b7a077', '#dfb04e')), 0.5).mul(wB.mul(0.14).add(1.0));
+      alb.assign(mix(alb, tramp, strip.mul(0.85).mul(off)));
+      const earth = mix(C(K('#8c7155', '#b5803c')), C(K('#a98d69', '#d49d55')), noiseT(P.mul(1.1).add(4.0)));
+      alb.assign(mix(alb, earth, rut.mul(worn).mul(0.92).mul(off)));
     });
     // Sand ripples are only evaluated where loose sand is visible and the wavelength still covers a pixel.
     const sandCover = float(1).sub(grassK).mul(float(1).sub(roadKv)).mul(float(1).sub(panK)).mul(smoothstep(-0.2, 1.4, y));
@@ -298,7 +334,7 @@ export function createGround(scene) {
     }
     {
       const rr = rutSample(P);
-      alb.mulAssign(float(1).sub(rr.x.mul(0.34)).add(rr.y.mul(0.07)));
+      alb.mulAssign(float(1).sub(rr.x.mul(0.19)).add(rr.y.mul(0.035)));
     }
 
     // Flat faces reveal individual slabs. Only the top of each shelf carries
@@ -309,7 +345,7 @@ export function createGround(scene) {
     const cliffFace = smoothstep(0.27, 0.64, rockK);
     const rock = mix(max(exposed, smoothstep(0.56, 0.93, rockK)), cliffFace, cliffShore).mul(smoothstep(HW + 1.0, HW + 4.0, gt.x));
     const soilOnShelf = cliffShore.mul(float(1).sub(cliffFace)).mul(smoothstep(4.5, 8, y));
-    const goldShelf = mix(C('#bd9747'), C('#eac570'), smoothstep(0.28, 0.70, n2.mul(0.6).add(n1.mul(0.40))));
+    const goldShelf = mix(C('#ae9363'), C('#d1b482'), smoothstep(0.28, 0.70, n2.mul(0.6).add(n1.mul(0.40))));
     alb.assign(mix(alb, goldShelf, soilOnShelf));
     If(rock.greaterThan(0.005), () => {
       const grain = noiseT(vec2(P.x.mul(0.10).add(P.y.mul(0.15)).add(y.mul(0.046)), y.mul(0.106).add(P.y.mul(0.024))));
@@ -336,7 +372,7 @@ export function createGround(scene) {
     If(y.lessThan(1.4), () => {
       const slope = length(N.xz).div(max(N.y, 0.05));
       const sw = toonSwash(P, y, sd, slope, t, terBase);
-      const wetAlb = alb.mul(mix(1.0, 0.8, smoothstep(0.2, 0.6, max(sw.z, rs(0.2, -0.3, y)))));   // wet sand band
+      const wetAlb = alb.mul(mix(1.0, 0.74, smoothstep(0.2, 0.6, max(sw.z, rs(0.2, -0.3, y)))));   // wet sand band
       const b = sw.x.add(scallop(P, 0.9).sub(0.5).mul(0.5).mul(sw.y));
       const fb = fwidth(b);
       const sheet = smoothstep(fb.add(0.6).negate(), fb.add(1.2), b);

@@ -1,4 +1,7 @@
-// The rally stage: one closed loop of about 3 km laid over the coast piece.
+// The rally stage: one closed loop laid over the coast piece and, on the 2 km map, round the outside of the new land
+// in the east (owner 2026-12-10: keep the long rally road, out of sight of the two Safari scenes).
+// The Safari has its own track (SAFARI_ROUTE below): a faint two-rut bush track on the new land in the east, not
+// carved into the ground, only painted and kept clear (owner 2026-12-10: "less traveled roads, more natural").
 // Start / finish on the northern plain, west through the coastal dunes, a long run on the hard sand at the waterline,
 // inland past the lagoon, a water splash through the creek, the southern plain and the boulder kopje, north up the
 // shoulder of the lookout hill, down into the dry riverbed (wadi) and up its sandy floor, flat out across the salt pan,
@@ -8,8 +11,8 @@
 import * as THREE from 'three/webgpu';
 import { ss } from '../noise.js';
 
-export const HW = 4.6;            // half width of the packed road (m)
-export const SHOULDER = 9;        // the road is blended into the land over this many metres past HW
+export const HW = 3.3;            // half width of the packed road (m)
+export const SHOULDER = 5.5;        // the road is blended into the land over this many metres past HW
 const DS = 2;                     // centreline sample spacing (m)
 const GRID_R = 30;                // the nearest-segment grid reaches this far from the centreline
 
@@ -22,18 +25,33 @@ const ROUTE = [
   [-88, 195],                     // off the beach, west of the lagoon
   [-76, 236], [-70, 276],         // down to the creek: water splash
   [-48, 326], [40, 348], [140, 372], [235, 410], [330, 418],
-  [420, 352], [446, 250], [440, 150], [412, 62], [372, -4],
+  // the new land (2 km map): a wide sweep round the outside of the Safari area (south, east, north), well away from
+  // the waterhole and the golden plain's giant acacia, then back to the old road above the wadi
+  [420, 495], [540, 560], [680, 582], [820, 570], [925, 500], [965, 380], [972, 230], [972, 90], [970, -60],
+  [958, -200], [890, -275], [780, -295], [670, -255], [590, -165], [540, -60], [480, 35],
+  [412, 62], [372, -4],
   [345, -50],                     // drop into the wadi
   [395, -86], [428, -122], [456, -180],
   [440, -248],                    // out of the wadi, on to the salt pan
   [388, -302], [326, -352], [250, -392], [160, -372],
 ];
+// The Safari bush track: a loop on the new land. North of the waterhole (elephants on the bank, water behind), a
+// circle round the golden plain's giant acacia, then round the east and south of the waterhole behind its grove.
+export const SAFARI_ROUTE = [
+  [520, 292],                     // start, heading east
+  [600, 270], [680, 254], [745, 226],             // along the north bank of the waterhole
+  [798, 158], [792, 60], [784, -30], [798, -100], // north, up the west side of the giant acacia
+  [838, -138], [872, -95], [868, 0], [884, 100],  // round the tree, back south between it and the bush band
+  [900, 220], [882, 320], [862, 400],             // east of the waterhole
+  [800, 452], [720, 462], [640, 462], [570, 410], [512, 348],   // behind the acacia grove, and home
+];
 // kickers: [x, z, height]; each snaps to the nearest centreline point
-const JUMPS = [[90, 359, 1.9], [438, 205, 1.6], [205, -386, 2.1], [112, -352, 1.5], [-60, 304, 1.3]];
+const JUMPS = [[90, 359, 1.9], [972, 160, 1.6], [205, -386, 2.1], [112, -352, 1.5], [-60, 304, 1.3]];
 
-export function buildStage(baseLand, creekDist) {
+// half: half the map's side in metres (coast.js HALF); route / jumpList: another track than the rally stage
+export function buildStage(baseLand, creekDist, half = 512, route = ROUTE, jumpList = JUMPS) {
   // ---- centreline ----
-  const pts = ROUTE.map((p) => {
+  const pts = route.map((p) => {
     if (Array.isArray(p)) return new THREE.Vector3(p[0], 0, p[1]);
     let x = -500; while (x < 500 && baseLand(x, p.z).d < p.d) x += 0.5;
     return new THREE.Vector3(x, 0, p.z);
@@ -58,7 +76,7 @@ export function buildStage(baseLand, creekDist) {
   // ---- road height along the centreline: the land, smoothed, with a shallow ford through the creek ----
   for (let i = 0; i < N; i++) {
     let h = 0, n = 0;
-    for (const l of [-3, 0, 3]) { h += baseLand(px[i] + nx[i] * l, pz[i] + nz[i] * l).h; n++; }
+    for (const l of [-HW * 0.65, 0, HW * 0.65]) { h += baseLand(px[i] + nx[i] * l, pz[i] + nz[i] * l).h; n++; }
     h /= n;
     const dc = creekDist(px[i], pz[i]);
     const ford = ss(16, 5, dc);
@@ -77,7 +95,7 @@ export function buildStage(baseLand, creekDist) {
   }
   sm = box(sm, 2);
   // kickers: a 20 m run-up, a sharp lip, a short steep back so the car flies off it
-  const jumps = JUMPS.map(([x, z, ht]) => {
+  const jumps = jumpList.map(([x, z, ht]) => {
     let bi = 0, bd = 1e9;
     for (let i = 0; i < N; i++) { const d = (px[i] - x) ** 2 + (pz[i] - z) ** 2; if (d < bd) { bd = d; bi = i; } }
     return { i: bi, s: bi * ds, h: ht, x: px[bi], z: pz[bi] };
@@ -94,11 +112,11 @@ export function buildStage(baseLand, creekDist) {
   for (let i = 0; i < N; i++) hc[i] = sm[i];
 
   // ---- grid: nearest centreline sample for every 2 m cell near the road ----
-  const G = 513, gi = new Int32Array(G * G).fill(-1), gd = new Float32Array(G * G).fill(1e9);
+  const G = half + 1, gi = new Int32Array(G * G).fill(-1), gd = new Float32Array(G * G).fill(1e9);
   for (let i = 0; i < N; i++) {
-    const ci = Math.round((px[i] + 512) / 2), cj = Math.round((pz[i] + 512) / 2), R = Math.ceil(GRID_R / 2) + 1;
+    const ci = Math.round((px[i] + half) / 2), cj = Math.round((pz[i] + half) / 2), R = Math.ceil(GRID_R / 2) + 1;
     for (let j = Math.max(0, cj - R); j <= Math.min(G - 1, cj + R); j++) for (let k = Math.max(0, ci - R); k <= Math.min(G - 1, ci + R); k++) {
-      const x = -512 + k * 2, z = -512 + j * 2, d = (x - px[i]) ** 2 + (z - pz[i]) ** 2;
+      const x = -half + k * 2, z = -half + j * 2, d = (x - px[i]) ** 2 + (z - pz[i]) ** 2;
       if (d < gd[j * G + k] && d < GRID_R * GRID_R) { gd[j * G + k] = d; gi[j * G + k] = i; }
     }
   }
@@ -107,7 +125,7 @@ export function buildStage(baseLand, creekDist) {
   const at = { lat: 1e3, dist: 1e3, s: 0, i: -1, hc: 0, kick: 0 };
   function trackAt(x, z) {
     at.lat = at.dist = 1e3; at.i = -1;
-    const ci = Math.round((x + 512) / 2), cj = Math.round((z + 512) / 2);
+    const ci = Math.round((x + half) / 2), cj = Math.round((z + half) / 2);
     if (ci < 0 || cj < 0 || ci >= G || cj >= G) return at;
     const k0 = gi[cj * G + ci]; if (k0 < 0) return at;
     let best = 1e9;
@@ -128,12 +146,12 @@ export function buildStage(baseLand, creekDist) {
   function carve(h, x, z) {
     const t = trackAt(x, z);
     if (t.i < 0 || t.dist > HW + SHOULDER + 2) return h;
-    const a = t.dist, road = t.hc - 0.07 * Math.min(1, (a / HW) ** 2);
-    const w = 1 - ss(HW + 0.8, HW + SHOULDER, a);
+    const a = t.dist, road = t.hc - 0.055 * Math.min(1, (a / HW) ** 2);
+    const w = 1 - ss(HW + 0.45, HW + SHOULDER, a);
     let out = h + (road - h) * w;
     out += t.kick * (1 - ss(HW + 0.5, HW + 3.5, a));
     // low berm of thrown-out gravel / sand just off the packed road (not in the water)
-    if (t.hc > 0.2) out += 0.28 * Math.exp(-(((a - HW - 1.5) / 0.9) ** 2));
+    if (t.hc > 0.2) out += 0.13 * Math.exp(-(((a - HW - 0.85) / 0.64) ** 2));
     return out;
   }
 

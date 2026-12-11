@@ -1,5 +1,15 @@
 [
  {
+  "id": "bluey",
+  "name": "Bluey's 4x4",
+  "file": "cars/bluey/",
+  "tris": 310000,
+  "MB": 12.5,
+  "credit": "Orange 4x4, Bluey and Bingo: the owner's own models (E:\\Z Current Projects\\Orange Car)",
+  "cls": "Fun",
+  "kind": "Truck"
+ },
+ {
   "id": "bus",
   "name": "School Bus",
   "file": "cars/bus.glb",
