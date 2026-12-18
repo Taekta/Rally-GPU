@@ -580,7 +580,7 @@ export function createRally({ scene, camera, renderer, dom, coastPlayer, sunDir,
   }
   function drawBig() {
     const cv = $('rBig').querySelector('canvas'), g = cv.getContext('2d');
-    if (wideMap()) {
+    if (wideMap() || !safariOn()) {   // Rally and Bluey also open the whole-terrain map
       drawExploreMap(g, player, STAGE, false, safariOn(), SAFARI_SIGHTINGS, saf.spotted);
       return;
     }
