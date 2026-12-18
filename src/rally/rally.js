@@ -141,8 +141,10 @@ const HTML = `
     <div class="ghead"><h2 id="rSetupTitle">Race setup</h2><button class="navb" data-to="home">Back</button></div>
     ${carCard('rCarCard')}
     <div class="track"><canvas id="rCourse" width="152" height="152" aria-label="Savanna Loop"></canvas>
-      <span><b>Savanna Loop</b><small>${(ROAD.L / 1000).toFixed(2)} km · ${ROAD.jumps.length} jumps</small><small id="rBestLbl"></small></span>
+      <span><b id="rTrackName">Savanna Loop</b><small id="rTrackInfo">${(ROAD.L / 1000).toFixed(2)} km · ${ROAD.jumps.length} jumps</small><small id="rBestLbl"></small></span>
     </div>
+    <div class="grp"><div class="lbl">Course</div>
+      <div class="seg" data-k="course"><button data-v="0">Savanna Loop</button><button data-v="1">Safari Track</button></div></div>
     <div class="grp" id="rLapsGrp"><div class="lbl">Laps</div>
       <div class="seg" data-k="laps"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="5">5</button></div></div>
     <div class="row2" id="rCpuRow">
@@ -292,7 +294,11 @@ export function createRally({ scene, camera, renderer, dom, coastPlayer, sunDir,
   function showCourse() {
     const canvas = $('rCourse'), g = canvas.getContext('2d');
     g.clearRect(0, 0, canvas.width, canvas.height);
-    if (STAGE === ROAD) drawTrack(g, canvas.width, 14, 4);
+    pickTrack();
+    const safari = STAGE === SAFARI, name = safari ? 'Safari Track' : 'Savanna Loop';
+    $('rTrackName').textContent = name; canvas.setAttribute('aria-label', name);
+    $('rTrackInfo').textContent = (STAGE.L / 1000).toFixed(2) + ' km · ' + (safari ? 'no jumps' : STAGE.jumps.length + ' jumps');
+    drawTrack(g, canvas.width, 14, 4);
   }
   function menuScreen(n) {
     const menu = $('rMenu');
@@ -312,6 +318,7 @@ export function createRally({ scene, camera, renderer, dom, coastPlayer, sunDir,
   sheetSize.observe($('rMenu')); sheetSize.observe($('rGarage'));
   const fpsKey = () => document.body.classList.contains('rsafari') ? 'safariFps' : 'fps';
   const syncFps = () => document.body.classList.toggle('rshowfps', !!S[fpsKey()]);
+  const bk = (id) => (STAGE === SAFARI ? id + '@safari' : id);   // best laps are kept per course
   const getK = (k) => (k === 'fps' ? S[fpsKey()] : k === 'sound' ? (S.mute ? 0 : 1) : k === 'res' ? getRes() : k === 'look' ? getOpt(k) : k === 'shadows' || k === 'msaa' ? (getOpt(k) ? 1 : 0) : S[k]);
   function syncMenu() {
     for (const el of root.querySelectorAll('[data-option="blur"]')) el.hidden = !getOpt('aa');
@@ -319,7 +326,7 @@ export function createRally({ scene, camera, renderer, dom, coastPlayer, sunDir,
     root.querySelectorAll('.seg[data-k]:not([data-k=mode])').forEach((seg) => seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(String(getK(seg.dataset.k)) === b.dataset.v))));
     $('rCpuRow').hidden = S.mode !== 'cpu'; $('rLapsGrp').hidden = S.mode === 'free' || S.mode === 'safari';
     $('rGo').textContent = S.mode === 'cpu' ? 'Start race' : S.mode === 'free' ? 'Start exploring' : S.mode === 'safari' ? 'Start safari' : 'Start solo run';
-    $('rBestLbl').textContent = best[S.car] ? 'Best lap ' + fmt(best[S.car]) : '';
+    $('rBestLbl').textContent = best[bk(S.car)] ? 'Best lap ' + fmt(best[bk(S.car)]) : '';
   }
   root.querySelectorAll('.seg[data-k]').forEach((seg) => seg.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b || !b.hasAttribute('data-v')) return;
@@ -334,7 +341,8 @@ export function createRally({ scene, camera, renderer, dom, coastPlayer, sunDir,
     if (k === 'action' && S.action && state === 'pause' && !safariOn() && !kidOn()) suspension.prepare();
     if (k === 'handling') for (const c of cars) if (!c.isAI) c.arcade = S.handling === 0;
     save(); syncMenu(); syncFps();
-    if (k === 'mode' || k === 'rivals') setupCars();
+    if (k === 'mode' || k === 'rivals' || k === 'course') setupCars();
+    if (k === 'course') { showCourse(); syncMenu(); }
     if (k === 'mode') {
       if (v === 'free' || v === 'safari') startRace();
       else menuScreen(v === 'kid' ? 'kid' : 'where');
@@ -1016,7 +1024,7 @@ export function createRally({ scene, camera, renderer, dom, coastPlayer, sunDir,
     snap = true;
   }
   function pickTrack() {   // Safari rides its own bush track, everything else the rally stage
-    const t = S.mode === 'safari' ? SAFARI : ROAD;
+    const t = S.mode === 'safari' || (S.course === 1 && (S.mode === 'cpu' || S.mode === 'solo')) ? SAFARI : ROAD;
     if (t !== STAGE) { STAGE = t; useTrack(t); mapBox = null; }
   }
   function grid0() {
@@ -1137,7 +1145,7 @@ export function createRally({ scene, camera, renderer, dom, coastPlayer, sunDir,
     if (kidOn()) for (const c of cars) { c.skill = 0.7; c.cap = KID.roll; c.lane = c === player ? -1.5 : 1.5; c.lost = 0; }
     grid0(); dust.clear(); ruts.reset();
     raceT = 0; lapStart = 0; resultT = 0; snap = true; camH = player.h; yaw = yawTarget = RALLY_YAW; pitch = pitchTarget = RALLY_PITCH;
-    $('rBest').textContent = 'BEST ' + fmt(best[player.id]);
+    $('rBest').textContent = 'BEST ' + fmt(best[bk(player.id)]);
     audio.start(); audio.setMuted(S.mute); audio.resume();
     $('rToast').classList.remove('on');
     if (safari) {
@@ -1177,7 +1185,7 @@ export function createRally({ scene, camera, renderer, dom, coastPlayer, sunDir,
       li.children[2].textContent = c === player ? 'You' : c.name; $('rRList').append(li);
     });
     const bl = Math.min(...player.lapT);
-    $('rRNote').textContent = `Total ${fmt(tot)}. Fastest lap ${fmt(bl)}${bl <= (best[player.id] ?? 1e9) ? ' (your best)' : ''}.`;
+    $('rRNote').textContent = `Total ${fmt(tot)}. Fastest lap ${fmt(bl)}${bl <= (best[bk(player.id)] ?? 1e9) ? ' (your best)' : ''}.`;
     if (kidOn()) {
       $('rRTitle').textContent = place === 1 ? 'You win!' : 'Good race!';
       for (const li of $('rRList').children) li.lastChild.textContent = '';
@@ -1548,9 +1556,9 @@ export function createRally({ scene, camera, renderer, dom, coastPlayer, sunDir,
         if (c === player) {
           const lap = raceT - lapStart; lapStart = raceT; player.lapT.push(lap);
           if (kidOn()) { player.finishT = raceT; finish(); toast('Finished!', 2500); continue; }
-          const isBest = !best[player.id] || lap < best[player.id];
-          if (isBest) { best[player.id] = lap; localStorage.setItem('rallyBest', JSON.stringify(best)); }
-          $('rBest').textContent = 'BEST ' + fmt(best[player.id]);
+          const isBest = !best[bk(player.id)] || lap < best[bk(player.id)];
+          if (isBest) { best[bk(player.id)] = lap; localStorage.setItem('rallyBest', JSON.stringify(best)); }
+          $('rBest').textContent = 'BEST ' + fmt(best[bk(player.id)]);
           if (player.lap >= S.laps) { player.finishT = raceT; finish(); toast('Finished  ' + fmt(raceT), 2500); }
           else toast((isBest ? 'Best lap!  ' : 'Lap  ') + fmt(lap), 2500);
         } else if (c.lap >= laps()) c.finishT = raceT;
