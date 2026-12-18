@@ -304,6 +304,7 @@ if (query.has('jump')) {
   catch (error) { window.bootError(); throw error; }
 }
 else if (query.has('rally')) await openDriving('rally');
+else if (query.has('bluey')) await openDriving('bluey');
 else if (query.has('drive')) { openDriving(); if (query.get('drive') === 'go') await rally.start(); }
 else if (query.has('safari')) await openDriving('safari', query.get('safari'));
 bootStep.textContent = 'Preparing the view…';

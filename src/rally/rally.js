@@ -1630,6 +1630,7 @@ export function createRally({ scene, camera, renderer, dom, coastPlayer, sunDir,
         return startJump(jumpId);
       }
       showMenu();
+      if (mode === 'bluey') { S.mode = 'kid'; save(); syncMenu(); setupCars(); menuScreen('kid'); }   // same as the Bluey Mode button
       return setupP;
     },
     exit() {
