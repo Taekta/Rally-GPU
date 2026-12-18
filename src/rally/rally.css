@@ -7,10 +7,12 @@
   color: var(--text); font-family: var(--body); user-select: none; -webkit-user-select: none;
 }
 #rally [hidden] { display: none !important; }
+/* One look for every menu (owner 2026-12-15: "make all menu cohesive and same style", picked Rally dark). */
+#rally * { scrollbar-width: thin; scrollbar-color: #5b6269 transparent; }
 #rally button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 #rally button:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
 body.driving #topRight, body.driving #stats, body.driving:not(.rfreecam) #stick, body.driving #settings { display: none !important; }
-body.driving #grassEd { z-index: 30; }
+
 body.driving { touch-action: none; }
 
 /* ---------- menu ---------- */
@@ -23,16 +25,16 @@ body.driving { touch-action: none; }
 #rally .lbl { font: 600 12px var(--display); letter-spacing: 1.6px; text-transform: uppercase; color: var(--dim); display: flex; justify-content: space-between; }
 #rally .lbl b { color: var(--text); font-weight: 600; }
 #rally .seg { display: flex; gap: 6px; }
-#rally .seg button { flex: 1; min-height: 40px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: rgba(255, 255, 255, .04);
+#rally .seg button { flex: 1; min-height: 40px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255, 255, 255, .04);
   font: 600 16px var(--display); letter-spacing: .6px; text-transform: uppercase; white-space: nowrap; }
 #rally .seg button[aria-pressed="true"] { background: var(--text); color: var(--ink); border-color: var(--text); }
 #rally .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 #rally .scr { display: flex; flex-direction: column; gap: 12px; }
-#rally .seg.big { flex-direction: column; }
-#rally .seg.big button { min-height: 58px; font-size: 20px; }
+#rally .seg.big { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#rally .seg.big button { min-height: 48px; font-size: 20px; }
 #rally .nav { display: flex; gap: 8px; }
 #rally .nav .navb { flex: 1; }
-#rally .navb { min-height: 44px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 6px; background: rgba(255, 255, 255, .04);
+#rally .navb { min-height: 44px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255, 255, 255, .04);
   font: 600 15px var(--display); letter-spacing: 1px; text-transform: uppercase; white-space: nowrap; }
 #rally .navb.main { background: var(--hot); color: var(--hot-ink); border-color: var(--hot); }
 #rally .track { display: flex; align-items: center; gap: 10px; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255, 255, 255, .04); }
@@ -40,22 +42,22 @@ body.driving { touch-action: none; }
 #rally .track span { display: flex; flex-direction: column; gap: 2px; }
 #rally .track b { font: 600 18px/1.05 var(--display); text-transform: uppercase; letter-spacing: .5px; }
 #rally .track small { font-size: 12px; color: var(--dim); }
-#rCarCard { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 12px 6px 6px !important; border: 1px solid var(--line) !important; border-radius: 8px; background: rgba(255, 255, 255, .04) !important; text-align: left; }
-#rCarCard img { width: 100px; height: 60px; object-fit: contain; background: #262c32; border-radius: 5px; flex: none; }
-#rCarCard span { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-#rCarCard b { font: 600 18px/1.05 var(--display); text-transform: uppercase; letter-spacing: .5px; }
-#rCarCard i { font-style: normal; font-size: 12px; color: var(--dim); }
-#rCarCard em { font: 600 15px var(--display); font-style: normal; text-transform: uppercase; letter-spacing: 1px; color: var(--hot); flex: none; }
-#rGo { margin-top: auto; min-height: 54px; border-radius: 8px; background: var(--hot) !important; color: var(--hot-ink) !important; font: italic 800 28px var(--display) !important;
-  letter-spacing: 1px; text-transform: uppercase; flex: none; }
+#rally .carPicker { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 12px 6px 6px !important; border: 1px solid var(--line) !important; border-radius: 8px; background: rgba(255, 255, 255, .04) !important; text-align: left; }
+#rally .carPicker img { width: 100px; height: 60px; object-fit: contain; background: #262c32; border-radius: 5px; flex: none; }
+#rally .carPicker span { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+#rally .carPicker b { font: 600 18px/1.05 var(--display); text-transform: uppercase; letter-spacing: .5px; }
+#rally .carPicker i { font-style: normal; font-size: 12px; color: var(--dim); }
+#rally .carPicker em { font: 600 15px var(--display); font-style: normal; text-transform: uppercase; letter-spacing: 1px; color: var(--hot); flex: none; }
+#rGo { margin-top: auto; min-height: 54px; border-radius: 8px; background: var(--hot) !important; color: var(--hot-ink) !important; font: 600 22px var(--display) !important;
+  letter-spacing: .6px; text-transform: uppercase; flex: none; }
 #rGo:active { transform: translateY(1px); }
 #rally .keys { font-size: 12px; color: var(--dim); text-align: center; margin-top: auto; }
 
-#rGarage { position: fixed; left: 0; top: 0; bottom: 0; width: min(440px, 100%); background: #14181c; border-right: 1px solid var(--line); padding: 18px 16px 16px;
+#rGarage { position: fixed; left: 0; top: 0; bottom: 0; width: min(440px, 100%); background: var(--panel); border-right: 1px solid var(--line); padding: 18px 16px 16px;
   display: flex; flex-direction: column; gap: 12px; z-index: 21; }
 #rally .ghead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 #rally .ghead h2 { font: italic 800 40px/.9 var(--display); margin: 0; text-transform: uppercase; letter-spacing: .5px; }
-#rGDone { min-height: 46px; padding: 0 24px !important; border-radius: 8px; background: var(--hot) !important; color: var(--hot-ink) !important; font: italic 800 24px var(--display) !important; text-transform: uppercase; }
+#rGDone { min-height: 46px; padding: 0 24px !important; border-radius: 8px; background: var(--hot) !important; color: var(--hot-ink) !important; font: 600 18px var(--display) !important; letter-spacing: .6px; text-transform: uppercase; }
 #rally .gtabs { flex-wrap: wrap; }
 #rally .gtabs button { flex: 0 0 auto; min-height: 38px; font-size: 15px; }
 #rally .gtabs button small { font: 500 12px var(--body); opacity: .7; margin-left: 4px; }
@@ -67,11 +69,28 @@ body.driving { touch-action: none; }
 #rally .gcar[aria-pressed="true"] { border-color: var(--hot) !important; box-shadow: inset 0 0 0 1px var(--hot); background: #2a2119 !important; }
 @media (max-aspect-ratio: 1/1) {
   #rMenu { top: auto; width: 100%; max-height: 66%; border-right: 0; border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; padding: 14px 16px max(16px, env(safe-area-inset-bottom)); gap: 10px; }
-  #rMenu h1 { font-size: 34px; } #rMenu .sub, #rally .keys { display: none; }
+  #rMenu h1 { font-size: 34px; }
   #rGarage { top: auto; width: 100%; height: 56%; border-right: 0; border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; padding: 12px 12px 14px; gap: 8px; }
-  #rally .ghead h2 { font-size: 30px; } #rGDone { min-height: 42px; font-size: 20px !important; } #rGGrid { grid-template-columns: repeat(3, 1fr); gap: 6px; } #rally .gcar b { font-size: 13px; }
+  #rally .ghead h2 { font-size: 30px; } #rGDone { min-height: 44px; } #rGGrid { grid-template-columns: repeat(3, 1fr); gap: 6px; } #rally .gcar b { font-size: 13px; }
 }
 @media (max-height: 480px) and (min-aspect-ratio: 1/1) { #rMenu { padding: 12px 16px; gap: 9px; } #rMenu h1 { font-size: 30px; } #rMenu .sub { display: none; } }
+
+/* ---------- Bluey Mode: big pictures, big buttons, nothing else to press ---------- */
+
+#rally .kidPick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#rally .kidPick.three { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+#rally .kidPick.three button { font-size: 22px; padding: 5px 5px 9px; }
+#rally .kidPick button { display: flex; flex-direction: column; gap: 4px; padding: 6px 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255, 255, 255, .04); font: italic 800 30px/1 var(--display); text-transform: uppercase; }
+#rally .kidPick button:active { border-color: var(--hot); }
+#rally .kidPick img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; display: block; }
+body.rkid :is(#rLap, #rTime, #rBest, #rMap, #rFps, #rSurf, #rWrong, #rCamQ, #rCog, #rHud .tc) { display: none !important; }
+body.rkid #rBtns { top: calc(max(10px, env(safe-area-inset-top)) + 54px); }
+body.rkid #rally #rPause :is(#rPCar, #rPVis, #rPFreeCam, #rBack, .grp) { display: none; }
+body.rkid #rRNote { display: none; }
+body.rkid #rTouch [data-k="b"] { display: none; }
+body.rkid #rTouch button { width: clamp(84px, 25vw, 128px); height: clamp(84px, 25vw, 128px); font-size: 34px !important; }
+body.rkid #rTouch #rGas { width: clamp(96px, 28vw, 144px); height: clamp(96px, 28vw, 144px); background: var(--hot) !important; border-color: #fff !important; color: var(--hot-ink); font: italic 800 44px var(--display) !important; }
+body.rkid #rTouch #rGas.on { background: #fff !important; }
 
 /* ---------- HUD ---------- */
 #rHud { position: fixed; inset: 0; pointer-events: none; font-family: var(--display); z-index: 10; }
@@ -94,15 +113,11 @@ body.rshowfps #rFps { display: block; }
 #rBig { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: #16181c; }
 #rBig canvas { width: min(94vw, 86vh); height: min(94vw, 86vh); margin-bottom: 4vh; border-radius: 10px; border: 2px solid #000; }
 #rBig p { position: absolute; left: 0; right: 0; bottom: max(10px, env(safe-area-inset-bottom)); margin: 0; text-align: center; color: #fff; font: 600 14px var(--display); letter-spacing: .6px; }
-#rTilt { position: fixed; right: 6px; top: 30%; height: 34%; width: 26px; border-radius: 13px; background: rgba(0, 0, 0, .35); border: 1px solid rgba(255, 255, 255, .35); touch-action: none; z-index: 12; }
-#rTilt i { position: absolute; left: 2px; right: 2px; height: 22px; margin-top: -11px; border-radius: 11px; background: rgba(255, 255, 255, .85); pointer-events: none; }
 #rBtns { position: fixed; left: max(12px, env(safe-area-inset-left)); top: calc(max(10px, env(safe-area-inset-top)) + 86px); display: flex; flex-direction: column; gap: 8px; z-index: 12; }
 #rBtns button { width: 42px; height: 42px; border-radius: 8px; background: var(--panel) !important; border: 1px solid var(--line) !important; font: 600 12px var(--display) !important; letter-spacing: .5px; }
-#rBtns #rFix { font-size: 22px !important; line-height: 1; }
-#rFreeCam { line-height: 1; }
 @media (max-height: 500px) and (orientation: landscape) { #rBtns { flex-direction: row; } }
 
-body.rfreecam :is(#rHud, #rBtns, #rTouch, #rTilt, #rCount, #rPause, #rResult, #rToast) { display: none !important; }
+body.rfreecam :is(#rHud, #rBtns, #rTouch, #rCount, #rPause, #rResult, #rToast) { display: none !important; }
 #rFreeHud { position: fixed; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left));
   right: max(12px, env(safe-area-inset-right)); z-index: 12; display: flex; flex-wrap: wrap; gap: 6px 10px;
   align-items: center; pointer-events: none; }
@@ -121,8 +136,10 @@ body.rfreecam #stick { z-index: 11; }
 #rTouch #rGas { border-color: var(--hot) !important; width: 88px; height: 88px; }
 #rTouch #rGas.on { background: var(--hot) !important; color: var(--hot-ink); }
 #rCount { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; font: italic 800 150px var(--display); text-shadow: 0 6px 0 rgba(0, 0, 0, .35); z-index: 15; }
-#rally .dlg { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(10, 12, 14, .55); padding: 16px; z-index: 25; }
-#rally .dlg > div { width: min(380px, 100%); background: var(--panel); border: 1px solid var(--line);
+#rally .dlg { position: fixed; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; background: rgba(10, 12, 14, .55); z-index: 25;
+  padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+#rally .dlg > div > * { flex-shrink: 0; }
+#rally .dlg > div { width: min(380px, 100%); max-height: 100%; min-height: 0; overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; background: var(--panel); border: 1px solid var(--line);
   border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
 #rally .dlg h2 { font: italic 800 38px/.95 var(--display); margin: 0; text-transform: uppercase; }
 #rally .dlg ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font: 600 19px var(--display); font-variant-numeric: tabular-nums; }
@@ -136,41 +153,347 @@ body.rfreecam #stick { z-index: 11; }
 #rToast { position: fixed; left: 50%; bottom: 22%; transform: translateX(-50%); background: rgba(0, 0, 0, .7); padding: 8px 14px; border-radius: 6px;
   font: 600 16px var(--display); letter-spacing: .8px; pointer-events: none; opacity: 0; transition: opacity .25s; max-width: 90%; text-align: center; z-index: 40; }
 #rToast.on { opacity: 1; }
+/* Leave the car and run-out visible. At phone width, stay above the pedals. */
+#rToast.flight { bottom: max(5vh, env(safe-area-inset-bottom)); width: max-content; font-variant-numeric: tabular-nums; }
+@media (max-width: 610px) {
+  body.touch #rToast.flight { bottom: calc(108px + max(14px, env(safe-area-inset-bottom))); }
+}
+#rally:has(.dlg:not([hidden])) #rToast.flight { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) { #rToast { transition: none; } }
 
-/* Safari (2026-12-10): no race read-outs; a list of the animals to spot, a Stop / Go button and a Photo button. */
-body.rsafari :is(#rHud .tl, #rHud .tc, #rTime, #rBest, #rWrong, #rTilt) { display: none !important; }
-#rSafari { position: fixed; inset: 0; pointer-events: none; z-index: 12; font-family: var(--display); }
-/* the animal list sits in the pause sheet (behind the cog), not on the picture (owner 2026-12-10: "overcrowded") */
-#rSeen { display: none; }
-body.rsafari #rSeen { display: block; }
-#rSpotList { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0 0; padding: 0; list-style: none; font: 600 15px var(--display); letter-spacing: .4px; white-space: nowrap; }
-#rSpotList li { display: flex; align-items: center; gap: 6px; color: var(--dim); }
-#rSpotList li i { width: 10px; height: 10px; border: 1.5px solid var(--dim); border-radius: 2px; }
-#rSpotList li.got { color: var(--text); }
-#rSpotList li.got i { background: var(--hot); border-color: var(--hot); }
-#rSafari .sbtns { position: absolute; left: max(14px, env(safe-area-inset-left)); right: max(14px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom));
-  display: flex; justify-content: space-between; align-items: flex-end; }
-#rSafari .sbtns button { pointer-events: auto; min-width: 104px; height: 58px; padding: 0 20px; border-radius: 10px; background: var(--panel) !important; border: 1px solid var(--line) !important;
-  font: 700 18px var(--display) !important; letter-spacing: .6px; text-transform: uppercase; white-space: nowrap; }
-#rSafari .sbtns #rPhoto { background: var(--hot) !important; border-color: var(--hot) !important; color: var(--hot-ink) !important; min-width: 128px; }
-#rSafari .sbtns #rHold[aria-pressed="true"] { border-color: var(--hot) !important; color: var(--hot); }
-#rSafari .sbtns #rSelf[aria-pressed="true"] { border-color: var(--hot) !important; color: var(--hot); }
-/* driving yourself: no Stop button; on a phone the row moves up, clear of the steering and gas buttons */
-body.rself #rSafari .sbtns #rHold { display: none; }
-@media (pointer: coarse) { body.rself #rSafari .sbtns { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 104px); } }
-@media (max-width: 480px) { #rSafari .sbtns button { min-width: 88px; padding: 0 12px; } #rSafari .sbtns #rPhoto { min-width: 104px; } }
+/* Safari keeps the scene open. The camera picker and settings only appear on request. */
+#rally :is(#rPause, #rVis) { touch-action: none; cursor: grab; transition: background .2s; }
+#rally :is(#rPause, #rVis) > div { cursor: default; }
+#rally :is(#rPause, #rVis).looking { background: none !important; }   /* nothing dims the picture while you look round */
+#rSeen, #rPause .tourHead, #rHold, #rSelf, #rAnimals, #rRideOptions { display: none; }
+#rCamQ svg { display: block; margin: auto; }
+body.rsafari #rally {
+  --tour-top: max(12px, env(safe-area-inset-top)); --tour-bottom: max(18px, env(safe-area-inset-bottom));
+  --tour-left: max(16px, env(safe-area-inset-left)); --tour-right: max(16px, env(safe-area-inset-right));
+}
+body.rsafari :is(#rHud .tl, #rHud .tc, #rTime, #rBest, #rWrong, #rPauseB),
 body.rfreecam #rSafari { display: none !important; }
-/* A calm Safari screen: one cog (top left), a small quiet map, three modest buttons, and the animal's name low down */
-body.rsafari #rBtns { top: max(10px, env(safe-area-inset-top)); }
-body.rsafari #rBtns :is(#rPauseB, #rFix, #rFreeCam) { display: none; }
-body.rsafari #rMap { width: 58px; height: 58px; opacity: .7; background: rgba(0, 0, 0, .2); }
-body.rsafari #rSafari .sbtns { justify-content: center; gap: 10px; }
-body.rsafari #rSafari .sbtns button { min-width: 84px; height: 46px; padding: 0 16px; font-size: 15px !important; }
-body.rsafari #rSafari .sbtns #rPhoto { min-width: 96px; }
-body.rsafari #rToast { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 62px); width: max-content; max-width: min(92vw, 520px); text-align: center; }
-@media (pointer: coarse) { body.rsafari.rself #rToast { bottom: 46%; } }
+#rSafari { position: fixed; inset: 0; pointer-events: none; z-index: 12; }
+body.rsafari #rHud .tr {
+  top: var(--tour-top); right: calc(var(--tour-right) + 88px); flex-direction: row-reverse; align-items: center;
+}
+body.rsafari #rBig {
+  place-items: start end; background: transparent; pointer-events: none;
+  padding: calc(var(--tour-top) + 46px) var(--tour-right) 0 0;
+}
+body.rsafari #rBig canvas {
+  width: min(238px, 72vw, 69vh, 100vh - var(--tour-top) - var(--tour-bottom) - 52px);
+  height: auto; box-sizing: border-box; margin: 0; pointer-events: auto; cursor: pointer;
+  border: 3px solid var(--panel); border-radius: 12px;
+  background: #f6e5b0 url('./safari-map.svg') center / cover no-repeat;
+  box-shadow: 0 4px 16px #312a1733;
+}
+body.rsafari #rally:has(#rTouch:not([hidden])) #rBig canvas {
+  max-width: calc(100vh - var(--tour-top) - var(--tour-bottom) - 120px);
+}
+body.rsafari #rBig p { display: none; }
+body.rsafari #rFps { font: 600 11px var(--body); letter-spacing: 0; background: none; text-shadow: 0 1px 3px #0009; }
+body.rsafari #rBtns { flex-direction: row; gap: 0; left: auto; right: var(--tour-right); top: var(--tour-top); }
+body.rsafari #rMap, body.rsafari #rally #rBtns button {
+  width: 44px; height: 44px; padding: 0; display: grid; place-items: center;
+  background: none !important; border: none !important; color: #fff; opacity: .68;
+  filter: drop-shadow(0 1px 1.5px #1b261e99); transition: opacity .15s;
+}
+body.rsafari #rBtns svg { width: 19px; height: 19px; stroke-width: 1.7; }
+body.rsafari #rMap:is(:hover,:focus-visible,[aria-expanded=true]), body.rsafari #rally #rBtns button:is(:hover,:focus-visible,[aria-expanded=true]) { opacity: 1; }
+#rViews {
+  position: absolute; top: calc(var(--tour-top) + 46px); right: var(--tour-right); width: 170px;
+  pointer-events: auto; max-height: calc(100% - var(--tour-top) - 58px); overflow: auto; touch-action: pan-y;
+  background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: 5px; box-shadow: 0 4px 18px #0006;
+}
+#rally #rViews button { display: flex; align-items: center; gap: 9px; padding: 0 13px; min-height: 44px; width: 100%; font: 600 16px/1.1 var(--display); letter-spacing: .6px; text-transform: uppercase; border-radius: 8px; }
+#rally #rViews button[data-view] { justify-content: space-between; }
+#rally #rViews button[aria-pressed=true] { background: var(--text); color: var(--ink); }
+#rSpotList li.got i::after {
+  content: ""; width: 11px; height: 6px; border-left: 2px solid; border-bottom: 2px solid; transform: rotate(-45deg) translateY(-2px);
+}
+@media (hover: hover) { body.rsafari #rally :is(#rViews, #rPause) button:not([aria-pressed=true]):not([data-main]):hover { background-color: rgba(255, 255, 255, .1); } }
+body.rsafari #rTouch { padding: 0 var(--tour-right) var(--tour-bottom) var(--tour-left); }
+body.rsafari #rTouch div { gap: clamp(5px, 1.5vw, 10px); }
+body.rsafari #rally #rTouch button {
+  width: clamp(46px, 14vw, 62px); height: clamp(46px, 14vw, 62px); font: 600 12px var(--body) !important;
+  letter-spacing: 0; padding: 0; color: #fff; background: #ffffff0d !important; border: 1px solid #ffffff80 !important;
+  text-shadow: 0 1px 3px #16170fdd;
+}
+body.rsafari #rally #rTouch button.on { background: #ffffff73 !important; border-color: #fff !important; }
+body.rsafari #rToast {
+  width: max-content; max-width: min(480px, 92vw); bottom: var(--tour-bottom); padding: 4px;
+  font: 600 15px/1.4 var(--body); letter-spacing: 0; background: none; color: white;
+  text-shadow: 0 1px 3px #171409, 0 0 7px #171409bb; z-index: 13;
+}
+body.rsafari #rally:has(#rTouch:not([hidden])) #rToast { bottom: calc(var(--tour-bottom) + 68px); }
+@media (min-width: 740px) {
+  body.rsafari #rally:has(#rTouch:not([hidden])) #rToast { bottom: var(--tour-bottom); max-width: min(460px, 100vw - 2 * (max(var(--tour-left),var(--tour-right)) + 148px)); }
+}
+body.rsafari #rally:has(.dlg:not([hidden])) :is(#rToast,#rBtns,#rSafari,#rHud,#rTouch) { visibility: hidden; }
+body.rsafari #rally :is(#rPause,#rVis,#rResult) {
+  background: rgba(10, 12, 14, .3); padding: var(--tour-top) var(--tour-right) var(--tour-top) var(--tour-left);
+}
+body.rsafari #rally :is(#rPause,#rVis) { place-items: start end; }
+body.rsafari #rally :is(#rPause,#rVis,#rResult) > div { box-shadow: 0 4px 18px #0006; padding: 14px; gap: 9px; }
+body.rsafari #rally :is(#rPause,#rVis,#rResult) .seg button,
+body.rsafari #rally #rPause > div > button {
+  min-width: 0; border-radius: 8px; font: 600 16px/1.1 var(--display); letter-spacing: .6px; text-transform: uppercase; padding: 7px; min-height: 44px;
+}
+body.rsafari #rally :is(#rVis,#rResult) h2, body.rsafari #rPause .tourHead strong { font: italic 800 30px/.95 var(--display); text-transform: uppercase; }
+body.rsafari #rally #rPause > div { width: min(282px,100%); display: grid; grid-template-columns: 1fr 1fr; gap: 7px; padding: 9px 12px 12px; }
+body.rsafari #rPause > div > .seg { display: contents; }
+@media (max-height: 345px) {
+  body.rsafari #rally #rPause > div { gap: 3px 6px; padding: 4px 9px 7px; }
+}
+body.rsafari #rPause .tourHead { display: flex; align-items: center; grid-column: 1 / -1; padding-left: 2px; }
+#rPause .tourHead button { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; }
+#rTourBack { margin: 0 4px 0 -8px; }
+#rTourClose { margin-left: auto; margin-right: -5px; }
+body.rsafari #rPause :is(h2,#rAnimals,#rPVis,#rSnd,#rBack,#rRideOptions,#rRestart,#rPFreeCam,#rPCar,#rPMenu,#rTourBack,.grp) { display: none; }
+body.rsafari #rally #rPause[data-page=home] :is(#rAnimals,#rPVis,#rSnd,#rRideOptions,#rPFreeCam,#rPMenu),
+body.rsafari #rally #rPause[data-page=car] :is(#rPCar,#rBack,#rRestart),
+body.rsafari #rally #rPause:not([data-page=home]) #rTourBack { display: grid; place-items: center; }
+body.rsafari #rally #rPause > div > button { border: 1px solid var(--line); background: rgba(255, 255, 255, .04); }
+body.rsafari #rally #rPause[data-page=home] #rSelf,
+body.rsafari:not(.rself) #rally #rPause[data-page=home] #rHold { display: flex; align-items: center; justify-content: center; gap: 7px; }
+body.rsafari.rself #rPause #rSelf { grid-column: 1 / -1; }
+body.rsafari #rally #rPause #rResume:hover { background: #ff7340; }
+body.rsafari #rally #rPause #rAnimals { grid-column: 1 / -1; grid-template-columns: auto 1fr auto; gap: 10px; padding-inline: 12px; }
+#rAnimals span { justify-self: end; color: var(--hot); }
+#rAnimals::after { content: "›"; font-size: 20px; }
+body.rsafari #rally #rPause[data-page=car] .grp { display: flex; grid-column: 1 / -1; padding: 6px 0; order: 1; }
+body.rsafari #rally #rPause[data-page=car] #rRestart { grid-column: 1 / -1; order: 1; }
+body.rsafari #rally #rPause[data-page=animals] #rSeen { display: block; grid-column: 1 / -1; }
+body.rsafari #rally #rPause #rResume, body.rsafari #rally #rPause #rPMenu { order: 2; }
+body.rsafari #rally #rPause:not([data-page=home]) #rResume { grid-column: 1 / -1; }
+#rSpotList { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 0; margin: 8px 0; }
+body.rsafari #rally #rSpotList li { font: 500 13px var(--body); color: var(--dim); padding: 5px; background: none; gap: 7px; }
+body.rsafari #rally #rSpotList li i { width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--dim); display: grid; place-items: center; }
+body.rsafari #rally #rSpotList li.got { color: var(--text); }
+body.rsafari #rally #rSpotList li.got i { border: none; }
+@media (orientation: landscape) and (max-height: 510px) and (min-width: 580px) {
+  #rally #rVis > div { width: min(660px,100%); display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px 18px; padding: 14px 18px; }
+  #rally .dlg h2 { font-size: 30px; grid-column: 1 / -1; }
+  #rally .dlg .seg button { min-width: 0; padding-inline: 5px; }
+  #rVis > div > .seg { grid-column: 1 / -1; }
+  body.rsafari #rally #rVis > div { width: min(560px,100%); gap: 7px 12px; padding: 12px; }
+  body.rsafari #rally #rVis .seg button { min-height: 44px; font-size: 15px; padding-inline: 4px; }
+}
 #rFlash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 20; }
 #rFlash.on { animation: rflash .24s ease-out; }
 @keyframes rflash { from { opacity: .5; } to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { #rFlash.on { animation: none; } }
+
+#rally .cameraChoices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#rally .cameraChoices button, #rally .seg[data-k="handling"] button { min-height: 44px; }
+#rGDone:disabled { opacity: .55; }
+
+/* Jump practice */
+#rally .jumpChoices { display: grid; gap: 6px; }
+#rally .jumpChoices button { display: flex; align-items: center; gap: 12px; min-height: 45px; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line); background: #ffffff0c; font: 600 19px var(--display); }
+#rally .jumpChoices button:is(:hover,:focus-visible) { border-color: var(--hot); background: #ff5a1f19; }
+#rally .jumpChoices b { width: 27px; line-height: 27px; border-radius: 5px; background: var(--hot); color: var(--hot-ink); font-style: italic; }
+#rally .jumpChoices small { margin-left: auto; font-size: 15px; color: var(--dim); }
+#rally #rNextJump { pointer-events: auto; background: var(--panel); padding: 6px 10px; min-height: 44px; max-width: 32vw; border-radius: 8px; border-left: 4px solid var(--hot); text-align: left; font: italic 800 clamp(15px, 3.9vw, 21px)/1 var(--display); text-transform: uppercase; }
+#rally #rNextJump:hover { color: var(--hot); }
+body.rfree #rPos:empty { display: none; }
+
+body.driving:not(.rkid) #rCount { inset: auto 0 12%; font-size: clamp(50px, 10vh, 88px); text-shadow: 0 3px 3px #21120799; }
+
+#rally.actionShot :is(#rHud .tl, #rHud .tr) { opacity: 0.16; }
+#rally.actionShot #rTouch { opacity: 0.47; }
+#rally.actionShot #rBtns:is(:hover,:focus-within) { opacity: 1; }
+
+/* Drive selection and staging */
+#rMenu, #rGarage {
+  width: min(416px, 47vw); gap: 16px;
+  padding: max(26px,env(safe-area-inset-top)) 23px max(22px,env(safe-area-inset-bottom)) max(23px,env(safe-area-inset-left));
+  box-shadow: 6px 0 32px #10131629;
+}
+#rMenu .scr { gap: clamp(14px, 2.7vh, 28px); }
+#rMenu .rBrand { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#rMenu .rBrand i { width: 48px; height: 25px; transform: skew(-13deg); background: repeating-linear-gradient(90deg, var(--hot) 0 11px, transparent 11px 16px); }
+#rMenu .lbl, #rVis .lbl, #rPause .lbl { font-size: 13px; letter-spacing: 1.7px; }
+#rally .seg button, #rally .navb, #rally .carPicker, #rally .gcar { transition: border-color .14s, background-color .14s; }
+#rally .seg button { min-height: 44px; }
+#rally .seg.big { gap: 9px; }
+#rally .seg.big button, #rally .homeNav .navb {
+  display: flex; align-items: center; justify-content: flex-start; gap: 12px;
+  min-height: clamp(52px, 8.5vh, 76px); padding: 8px 14px;
+  font: italic 700 21px/1 var(--display); letter-spacing: .3px;
+}
+#rally .seg.big svg { color: #ff824b; width: 24px; height: 24px; flex: none; }
+#rally .seg.big [data-v=cpu] { color: var(--hot-ink); background: var(--hot); border-color: var(--hot); }
+#rally .seg.big [data-v=cpu] svg { color: inherit; }
+#rally .homeNav { border-top: 1px solid var(--line); padding-top: 10px; gap: 6px; }
+#rally .homeNav .navb { background: none; min-height: 44px; border-color: transparent; font: 600 17px var(--display); justify-content: center; color: #dededb; gap: 8px; }
+#rally .homeNav .navb svg { width: 18px; }
+#rally .track { border: 0; border-radius: 0; background: none; padding: 0; gap: 16px; }
+#rCourse { width: 74px; height: 74px; background: #0f1318; border-radius: 8px; }
+#rally .track b { font-size: 22px; }
+#rally .track small { font-size: 14px; }
+#rBestLbl:empty { display: none; }
+#rally .track #rBestLbl { color: #ff9557; }
+#rally .keys { color: var(--dim); font-size: 13px; line-height: 1.5; text-align: left; border-top: 1px solid var(--line); }
+#rally .keys summary { cursor:pointer; padding:12px 0; font:600 16px var(--display); color:var(--text); text-transform:uppercase; }
+#rally .keys p { margin: 0 0 8px; }
+#rally .keys summary::marker { color:var(--hot); }
+#rally .jumpChoices em { font: italic 700 14px var(--display); text-transform: uppercase; color: #ff9757; }
+#rally .jumpChoices button { min-height: 51px; }
+#rally .jumpChoices b { background: #343b44; color: var(--text); }
+#rally .jumpChoices [data-jump="3"] b { background: var(--hot); color: var(--hot-ink); }
+#rally .carPicker { padding: 6px 12px 6px 6px !important; }
+#rally .carPicker em { font-size: 16px; color: #ff8951; }
+#rally .carPicker b, #rally .gcar b, #rally .garageFoot span { overflow-wrap:anywhere; }
+#rally .gtabs button { flex: 1; }
+#rGarage { width: min(530px, 50vw); }
+#rGGrid { grid-template-columns: repeat(3, minmax(0,1fr)); padding: 2px 5px 4px 2px; }
+#rally .gcar { position: relative; min-width: 0; }
+#rally .gcar[aria-pressed=true]::before {
+  content: "✓"; position: absolute; right: 5px; top: 5px; background: var(--hot); color: var(--hot-ink);
+  font: bold 14px/20px sans-serif; width: 20px; text-align: center; border-radius: 50%;
+}
+#rally .garageFoot { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+#rGName { font: italic 700 20px/1 var(--display); text-transform: uppercase; }
+#rGDone { white-space: nowrap; padding-inline: 18px !important; }
+#rally .row2 { grid-template-columns: repeat(2, minmax(0,1fr)); }
+#rally :is(.row2,.motionOptions) .seg button { padding-inline: 4px; font-size: 15px; letter-spacing: .2px; white-space: normal; }
+#rally .motionOptions { grid-template-columns: 1.4fr 1fr; }
+#rally #rVis .row2 { align-items: end; }
+#rally #rVis .row2:last-child { grid-column: 1/-1; }
+body.rsafari #rSession, body.rkid #rSession { display:none; }
+#rSession { font: 600 16px var(--display); text-transform: uppercase; letter-spacing: .6px; color: #ff995e; margin: -6px 0 2px; }
+body:not(.rsafari) #rally #rPause > div { width: min(410px,100%); }
+body:not(.rsafari) #rPause .seg:has(#rResume) { display: grid; grid-template-columns: 1fr 1fr; }
+body:not(.rsafari) #rResume { grid-column: 1/-1; font: italic 800 21px var(--display); }
+#rally .dlg li { padding: 10px 12px; }
+#rally .dlg li.me { border-left: 5px solid var(--hot); padding-left: 7px; }
+#rally .dlg .note { line-height: 1.5; font-variant-numeric: tabular-nums; }
+body:not(.rsafari) #rally:has(:is(.dlg,#rGarage):not([hidden])) :is(#rHud,#rBtns,#rTouch,#rCount,#rToast) { visibility: hidden; }
+@media (hover:hover) {
+  #rally :is(.seg button,.navb,.carPicker,.gcar,.kidPick button):hover { border-color: #ff8951 !important; }
+  #rally :is(#rGo,#rGDone,.navb.main,.seg [data-main],.seg.big [data-v=cpu]):hover { background: #ff7d43 !important; }
+}
+@media (max-aspect-ratio:1/1) {
+  #rMenu, #rGarage { width: 100%; max-height: 70dvh; padding: 16px max(16px, env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  #rMenu .scr { gap: 14px; }
+  #rGarage { height: 66dvh; gap: 9px; }
+  #rMenu .scr[data-scr=home] { gap: 11px; }
+  #rally .seg.big button { min-height: 50px; font-size: 19px; gap: 9px; padding-inline: 11px; }
+  #rally .seg.big svg { width: 21px; }
+  #rally .homeNav { padding-top: 4px; }
+  #rally .jumpChoices button { min-height: 46px; }
+  #rMenu .rBrand i { height: 20px; }
+  #rally .carPicker img { width: 84px; height: 50px; }
+  #rally .carPicker b { font-size: 17px; }
+  #rally .ghead h2 { font-size: 30px; }
+}
+@media (max-width:355px), (max-height:695px) and (orientation:portrait) {
+  #rMenu { max-height: 76dvh; padding: 10px 12px max(8px, env(safe-area-inset-bottom)); }
+  #rMenu .scr[data-scr=home], #rally .seg.big { gap: 6px; }
+  #rally .seg.big button { font-size: 17px; min-height: 44px; padding-inline: 8px; }
+  #rally .carPicker img { width: 68px; height: 42px; }
+  #rally .seg button { font-size: 14px; }
+  #rally .jumpChoices button { gap: 7px; }
+}
+@media (min-aspect-ratio:1/1) and (max-height:650px) {
+  #rMenu, #rGarage { padding: max(10px,env(safe-area-inset-top)) 14px max(8px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left)); gap: 8px; }
+  #rMenu .scr { gap: 10px; }
+  #rMenu h1, #rally .ghead h2 { font-size: 31px; }
+  #rally .seg.big button { min-height: 46px; font-size: 18px; }
+  #rally .homeNav { padding-top: 4px; }
+  #rally .carPicker img { width: 74px; height: 46px; }
+  #rally .jumpChoices button { min-height: 44px; padding-block: 4px; }
+  #rally .gcar b { font-size: 13px; }
+  #rally #rPause > div { gap: 7px; padding: 12px; }
+  body:not(.rsafari) #rPause .seg:has(#rResume) { display: flex; }
+}
+@media (orientation:landscape) and (max-height:470px) {
+  #rMenu { width: clamp(336px, 49vw, 444px); padding-block: max(9px,env(safe-area-inset-top)) max(7px,env(safe-area-inset-bottom)); }
+  #rMenu .scr { gap: 8px; }
+  #rMenu .scr[data-scr=home] .lbl { display:none; }
+  #rMenu .rBrand i { height: 17px; }
+  #rMenu .homeNav { padding-top: 1px; }
+  #rally .seg.big { grid-template-columns:repeat(3,minmax(0,1fr)); gap: 6px; }
+  #rally .seg.big button { flex-direction: column; justify-content:center; font-size: 16px; gap: 4px; padding: 5px; min-height: 55px; }
+  #rally .seg.big svg { width: 20px; height: 20px; }
+  #rally .carPicker img { height: 40px; }
+  #rally .carPicker b { font-size: 16px; }
+  #rMenu .scr[data-scr=where] .track { display:none; }
+  #rMenu .scr[data-scr=where] #rGo { min-height: 44px; }
+  #rGarage { width: max(48vw,330px); }
+  #rally #rGarage .gcar img { height: 58px; }
+  #rally .kidPick img { max-height: 34vh; object-fit: contain; }
+}
+@media (orientation:landscape) and (max-height:350px) {
+  #rMenu .scr[data-scr=home] { gap: 5px; }
+  #rMenu .rBrand h1 { font-size: 26px; }
+  #rally .seg.big button { min-height: 45px; }
+  #rMenu .seg.big svg { height: 15px; }
+  #rally .carPicker img { height: 34px; }
+  #rally .carPicker i { display:none; }
+}
+/* Driving instruments stay clear of the centre line. */
+body:not(.rsafari,.rkid) #rHud { background: linear-gradient(#100d1370,transparent 118px); }
+#rHud .speedLine { display: flex; gap: 7px; align-items: baseline; justify-content: center; }
+#rHud .tach { margin: 6px auto 3px; width: clamp(80px,9vw,120px); height: 4px; transform: skewX(-24deg); background: #1b171d66; }
+#rHud .tach i { display:block; height: 100%; background: #ff7231; transform-origin: left; transform:scaleX(0); }
+#rHud .tc small { font-size:13px; letter-spacing: .7px; }
+#rSurf { font-size:14px; color:#fff; letter-spacing:1px; }
+#rally.boosting .tach i { background:#ffe06b; }
+#rally.boosting #rSurf { color:#ffec90; opacity:1; }
+#rLap { text-transform: uppercase; }
+#rPos:empty { display:none; }
+#rally #rNextJump::after { content: " ›"; }
+body:not(.rsafari) #rBtns button { width:44px; height:44px; background:#14181cbb !important; display:grid; place-items:center; }
+body:not(.rsafari) #rBtns button:not(#rPauseB), body:is(.rsafari,.rkid) #rPCam { display: none; }
+body:not(.rsafari,.rkid) #rally #rBtns { top: max(10px,env(safe-area-inset-top)); }
+body:not(.rsafari,.rkid) #rHud .tl { left: calc(max(12px,env(safe-area-inset-left)) + 53px); }
+body:not(.rsafari,.rkid) #rally #rPauseB { border-radius: 50%; background: #171b208c !important; }
+body:not(.rsafari,.rkid) #rally #rPauseB:is(:hover,:focus-visible) { background: var(--hot) !important; }
+#rally #rPause #rPCam { flex: 1.45; }
+#rally #rPause #rRestart[hidden] ~ #rPMenu { grid-column: 1/-1; }
+@media (max-width:540px) {
+  body.rfree #rally #rNextJump { max-width: 30vw; min-height: 44px; font-size:15px; padding: 4px 6px; background: transparent; border-left: 0; text-shadow: 0 1px 3px #14181c; }
+  body.rfree #rally #rHud .tl { left: calc(max(12px,env(safe-area-inset-left)) + 44px); }
+}
+@media (max-width:385px) {
+  body.rfree #rally #rNextJump { max-width: calc(50vw - 103px); font-size:14px; overflow-wrap:anywhere; }
+}
+@media (orientation:landscape) and (max-height:475px) {
+  #rMenu[data-page=jumps], #rMenu[data-page=set] { width:min(680px,100%); }
+  #rMenu .jumpChoices { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #rMenu .jumpChoices button { font-size:17px; gap:6px; padding-inline:8px; }
+  #rMenu [data-scr=set] { display:grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px 16px; }
+  #rMenu [data-scr=set] .ghead { grid-column:1/-1; }
+  #rMenu [data-scr=set] .keys { align-self:center; margin:0; }
+}
+@media (orientation:landscape) and (max-height:350px) {
+  body:not(.rsafari) #rally #rPause > div { padding-block:6px; gap:4px; }
+  #rSession { display:none; }
+}
+@media (max-width:350px) {
+  #rMenu .scr[data-scr=where] { gap:7px; }
+  #rMenu .track #rCourse { width:50px; height:50px; }
+}
+body:not(.rsafari) #rBtns button:is(:hover,:focus-visible) { background:var(--hot) !important; color:var(--hot-ink); }
+body:not(.rsafari,.rkid) #rTouch { padding: 0 max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left)); }
+body:not(.rsafari,.rkid) #rTouch div { gap: clamp(6px,1.5vw,14px); align-items: end; }
+body:not(.rsafari,.rkid) #rTouch button { width: clamp(52px,17.5vw,80px); height: clamp(56px,18vw,84px); border-radius: 26%; background:#10131789 !important; font-size: 17px !important; }
+body:not(.rsafari,.rkid) #rTouch #rGas { width: clamp(62px,21vw,96px); height: clamp(64px,21vw,96px); background:#c8490ec4 !important; font: italic 800 24px var(--display) !important; }
+body:not(.rsafari,.rkid) #rTouch button.on { background:var(--text) !important; color:var(--ink); }
+#rTouch button svg { width:28px; height:28px; stroke-width: 2.8; }
+#rally :is(#rHud .tl,#rHud .tr,#rBtns,#rTouch) { transition: opacity .18s; }
+#rally.actionShot #rBtns { opacity:.5; }
+@media (max-width:480px), (max-height:440px) {
+  #rTime { font-size:21px; }
+  #rPos, #rSpd { font-size:36px; }
+  #rHud .tc small { font-size:11px; }
+  body:not(.rsafari) #rMap { width:66px; height:66px; }
+  #rSurf { font-size:12px; letter-spacing:.4px; max-width:34vw; margin-inline:auto; white-space:normal; }
+  body.rfree #rally #rNextJump::after { content: none; }
+  #rally #rNextJump { font-size:16px; }
+  #rToast.flight { font-size:14px; }
+}
+@media (prefers-reduced-motion:reduce) { #rally * { transition:none !important; } }

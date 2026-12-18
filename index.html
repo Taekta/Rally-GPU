@@ -3,44 +3,60 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta name="theme-color" content="#b4b5b6">
+<meta name="theme-color" content="#171b20">
 <title>Savanna Rally</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,500;0,600;1,700;1,800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="./src/style.css">
 </head>
 <body>
-<div id="stats">Loading the savanna...</div>
+<div id="boot" role="status">
+  <strong>Savanna <span>Rally</span></strong>
+  <div id="bootStep">Building the savanna…</div>
+  <button hidden type="button" onclick="location.reload()">Try again</button>
+</div>
+<script>
+  // Even a slow GPU or a failed download should never leave a blank screen.
+  function bootError() {
+    const panel = document.getElementById('boot');
+    if (!panel) return;
+    panel.querySelector('#bootStep').textContent = 'Could not load the game.';
+    panel.querySelector('button').hidden = false;
+  }
+  window.addEventListener('error', bootError, { once: true });
+  window.addEventListener('unhandledrejection', bootError, { once: true });
+</script>
 <div id="topRight">
-  <button id="driveBtn" class="pill">Drive</button>
-  <button id="modeBtn" class="pill">Fly</button>
+  <button id="driveBtn" class="pill"><svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><path d="M3 3h2v19H3zM6 3h5v5H6zm5 5h5v5h-5zm5-5h5v5h-5zM6 13h5v4H6zm10 0h5v4h-5z"/></svg>Rally</button>
+  <button id="safariBtn" class="pill">Safari</button>
+  <button id="walkBtn" class="pill" aria-pressed="true">Walk</button>
+  <button id="flyBtn" class="pill" aria-pressed="false">Fly</button>
   <button id="settingsBtn" class="pill" aria-expanded="false" aria-controls="settings">Settings</button>
 </div>
 <div id="settings" role="dialog" aria-label="Settings">
-  <div class="row" data-key="day" role="switch" aria-checked="true"><span>Midday light<small>off = evening light</small></span><span class="toggle"></span></div>
-  <div class="row" data-key="shadows" role="switch" aria-checked="true"><span>Tree shadows</span><span class="toggle"></span></div>
+  <header>Settings<button id="closeSettings" aria-label="Close settings">×</button></header>
+  <div class="row static"><span id="lightLabel">Time of day</span>
+    <span class="seg" id="lightSeg" role="group" aria-labelledby="lightLabel"></span></div>
+  <div class="row" data-key="shadows" role="switch" aria-checked="true"><span>Shadows</span><span class="toggle"></span></div>
   <div class="row" data-key="clouds" role="switch" aria-checked="true"><span>Moving cloud shadows</span><span class="toggle"></span></div>
   <div class="row" data-key="trees" role="switch" aria-checked="true"><span>Trees and bushes</span><span class="toggle"></span></div>
   <div class="row" data-key="animals" role="switch" aria-checked="true"><span>Animals</span><span class="toggle"></span></div>
-  <div class="row" data-key="grass" role="switch" aria-checked="true"><span>Grass blades</span><span class="toggle"></span></div>
   <div class="row" data-key="aa" role="switch" aria-checked="true"><span>Edge smoothing<small>SMAA</small></span><span class="toggle"></span></div>
   <div class="row static"><span>Sharpness</span>
     <span class="seg" id="resSeg"><button data-v="2">Full</button><button data-v="3">FHD</button><button data-v="4">Native</button></span></div>
-  <div class="row" id="grassEdBtn" role="button"><span>Grass editor<small>Size, density, wind, colours</small></span><span class="chev">Open</span></div>
-  <div class="divider"></div>
-  <div class="help">Debug: tap to hide or show (resets on reload)</div>
-  <div class="chips" id="debugShow"><button data-k="grass" class="on">Grass</button><button data-k="rocks" class="on">Rocks</button><button data-k="water" class="on">Water</button><button data-k="animals" class="on">Animals</button><button data-k="trees" class="on">Trees</button><button data-k="bushes" class="on">Bushes</button></div>
+  <details id="performance"><summary>Performance</summary>
+  <div id="stats"></div>
+  <div class="help">Visible layers · reset on reload</div>
+  <div class="chips" id="debugShow"><button data-k="rocks" class="on">Rocks</button><button data-k="water" class="on">Water</button><button data-k="animals" class="on">Animals</button><button data-k="trees" class="on">Trees</button><button data-k="bushes" class="on">Bushes</button></div>
   <div class="divider"></div>
   <button class="bench" id="benchBtn">Run speed test</button>
   <div id="benchOut"></div>
   <div class="divider"></div>
-  <div class="help">Drive (the Drive button or V): the rally menu opens. Arrows or W A S D drive, Space brakes, R back on the road, C camera view, P pause, M map. A gamepad works too.</div>
+  </details>
+  <details><summary>Controls</summary>
+  <div class="help">Rally opens the race menu. Arrows or W A S D drive, Space brakes, R back on the road, C camera view, P pause, M map. A gamepad works too.</div>
   <div class="help">Walk: W A S D or the stick to move, drag to look, Shift to run, Space to jump.<br>Fly (the Fly button, F, or scroll / pinch out): drag to look around, W A S D or the stick to move where you look, E / Space up, Q / C down, Shift much faster, wheel or pinch zooms in and out. It moves faster the higher you are. Walk drops you where you are.</div>
-</div>
-<div id="grassEd" role="dialog" aria-label="Grass editor">
-  <div class="edHead"><b>Grass</b><span class="edBtns"><button id="grassReset">Reset</button><button id="grassClose">Done</button></span></div>
-  <div class="edTabs" id="grassTabs"></div>
-  <div id="grassRows"></div>
+  </details>
 </div>
 <div id="stick"><div id="knob"></div></div>
 <script type="module" src="./src/main.js"></script>

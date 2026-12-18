@@ -7,6 +7,7 @@
 //  - a sin-free hash (safe on phones) instead of fract(sin()).
 //  - no FFT ocean, no boats/wake/rain/sky reflection (not in this small scene).
 import * as THREE from 'three/webgpu';
+import { lookColor } from './look.js';
 import {
   Fn, vec2, vec3, vec4, float, fract, floor, dot, mix, smoothstep, exp, pow, max, min, clamp, sqrt,
   select, sin, cos, fwidth, texture, uniform
@@ -77,6 +78,11 @@ export const wNoise = Fn(([p]) => {
 export const rs = (a, b, x) => float(1).sub(smoothstep(b, a, x));
 
 // ---------- net (toon-net.js TOON_NET_GLSL) ----------
+// These bounds cover the coastal lagoon and its banks. The ocean and the inland waterhole
+// use their own materials at the waterline.
+export const lagoonBankMask = (p) => smoothstep(-87, -56, p.x).mul(rs(115, 90, p.x))
+  .mul(smoothstep(109, 136, p.y)).mul(rs(278, 243, p.y));
+export const LAGOON_SILT = lookColor('#a09576', '#b5a47c');
 export const aaStep = (edge, x) => { const w = max(fwidth(x), 1e-4); return smoothstep(float(edge).sub(w), float(edge).add(w), x); };
 export const netAt = (p, cell, t) => {
   const q0 = p.div(cell);
@@ -92,6 +98,14 @@ export const lightNet = (p, cell, t, width) => {
   const blob = float(1).sub(aaStep(w.mul(2.2), n.g));
   const fade = float(1).sub(smoothstep(0.06, 0.2, fwidth(n.r)));
   return max(line, blob).mul(fade);
+};
+// Shallow-water light patches from Super Water Toon, toon/js/toon-water.js.
+export const shallowLightNet = (p, depth, shoreDistance, t) => {
+  const patches = wNoise(p.mul(0.025).add(vec2(t.mul(0.01), 0))).mul(0.7)
+    .add(wNoise(p.mul(0.09)).mul(0.3));
+  const strength = rs(16, 4, depth).mul(smoothstep(-0.5, 1.0, shoreDistance))
+    .mul(smoothstep(0.2, 0.65, patches)).mul(0.85);
+  return lightNet(p, 2.6, t, 0.075).mul(strength);
 };
 export const foamFine = (p, n) => texture(netTex, p.div(0.55 * 20.0).add(n.ba.mul(0.05))).b;
 export const foamLaceAt = (n, fine, amount) => {

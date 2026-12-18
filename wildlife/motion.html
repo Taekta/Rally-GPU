@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>In motion · Savanna Rally</title>
+<style>
+*{box-sizing:border-box}body{background:#171b20;color:#fff5e7;margin:0;font:500 15px system-ui,sans-serif;overflow:hidden}
+a,button,select{color:inherit;font:inherit;cursor:pointer;text-decoration:none;border:0;background:#171b20de;border-radius:8px;padding:11px 16px;min-height:44px}
+button:hover,select:hover,a:hover{background:#393c40}button[aria-pressed=true]{background:#ffdfb8;color:#281e17}
+iframe,#veil{position:fixed;inset:0;width:100%;height:100%;border:0;pointer-events:none}#veil{background:#171b20}
+header,footer{position:fixed;left:0;right:0;display:flex;align-items:center;gap:8px;padding:clamp(12px,2vw,28px)}
+header{top:env(safe-area-inset-top);justify-content:space-between}footer{bottom:env(safe-area-inset-bottom);justify-content:center;flex-wrap:wrap;background:linear-gradient(transparent,#14131796);padding-top:35px}
+input{min-width:80px;width:clamp(100px,24vw,340px);accent-color:#ffbe77;cursor:pointer;height:28px}
+#loading{position:fixed;top:45%;width:100%;text-align:center;font-size:18px;padding:0 10vw}
+#play{min-width:82px}select{font-weight:600}option{background:#171b20}
+#controls{display:flex;align-items:center;gap:8px}#choices{display:flex;gap:6px}#choices button{font-weight:600}
+@media(max-width:860px){footer{flex-direction:column}input{width:38vw}button,select,a{padding:10px;font-size:14px}#choices{width:min(100%,460px)}#choices button{flex:1;padding:8px 6px}}
+@media(max-height:475px){footer{flex-direction:row;padding:6px;gap:10px}#choices{width:auto}input{width:16vw}header{padding:8px}button,select,a{font-size:13px;padding:7px 10px;min-height:38px}#play{min-width:60px}}
+#orbit{position:fixed;inset:0;cursor:grab;touch-action:none;outline-offset:-4px}
+#orbit:active{cursor:grabbing}
+header>div{display:flex;align-items:center;gap:6px}header,footer{pointer-events:none}header>*,footer>*{pointer-events:auto}
+#reset{min-width:44px}
+@media(max-width:450px){header button,header a,header select{font-size:13px;padding:8px}header{gap:4px;padding:9px}}
+@media(max-width:360px){#reset{font-size:0}#reset:after{content:"↺";font-size:18px}}
+#model{width:clamp(138px,20vw,230px)}
+@media(max-width:620px){#model{width:clamp(86px,29vw,154px)}#reset{font-size:0}#reset:after{content:"↺";font-size:21px}header a,header select{padding:6px;font-size:13px}header>div{gap:4px}}
+@media(max-width:370px){#model{width:88px}header{padding:6px}#light{width:80px}}
+</style>
+</head>
+<body>
+<iframe title="Live Savanna Rally scene" tabindex="-1" allow="autoplay"></iframe>
+<div id="veil"></div>
+<div id="loading" role="status">Loading the savanna…</div>
+<div id="orbit" tabindex="0" aria-label="Drag to orbit. Scroll or pinch to zoom. Arrow keys orbit. R resets."></div>
+<header><div><a id="notes" href="./review.html">← Notes</a><select id="model" aria-label="Inspect an original Safari model"><option value="" disabled>All animals</option></select></div><div><button id="reset" title="Reset camera (R)" aria-label="Reset camera">↺ Reset view</button><select id="light" aria-label="Lighting"><option value="day">Midday</option><option value="evening">Evening</option><option value="dusk">Dusk</option></select></div></header>
+<footer hidden id="bar" style="visibility:hidden">
+<div id="choices" role="group" aria-label="Motion"></div>
+<div id="controls"><button id="play">Pause</button><input type="range" aria-label="Position in scene" id="time" min="0" max="1000" value="0"><button id="speed" aria-pressed="false">½ speed</button></div>
+</footer>
+<script type="module" src="./motion/view.js"></script>
+</body>
+</html>

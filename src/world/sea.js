@@ -1,15 +1,15 @@
 // The sea: our toon water from the Skate Tech Demo (beach.js water, same maths), on the real-size
 // coast. Each point of the water mesh knows the sea bed under it and how far the shore is, so no
-// depth picture is needed. Pieces inside the 1 km square (2 m points near the shore, 16 m blocks in calm
+// depth picture is needed. Pieces inside the playable square (2 m points near the shore, 16 m blocks in calm
 // open water: see sea-mesh.js), one coarse sheet
 // out to the horizon.
 import * as THREE from 'three/webgpu';
-import { Fn, diffuseColor, attribute, positionWorld, positionLocal, cameraPosition, vec2, vec3, float, mix, smoothstep, step, max, clamp, exp, pow, abs, length, normalize, dot, fwidth, floor, fract, sin, cos, time, uniform, vertexStage } from 'three/tsl';
-import { HALF, GN, landJ, cloudShadowT, C, WATERHOLE, waterholeY, poolShoreM, sunTint } from './coast.js';
-import { K as lookK } from './look.js';
+import { Fn, If, diffuseColor, attribute, positionWorld, positionLocal, cameraPosition, vec2, vec3, float, mix, smoothstep, step, max, clamp, exp, pow, abs, length, normalize, dot, fwidth, floor, fract, sin, cos, time, uniform, vertexStage, reflect } from 'three/tsl';
+import { HALF, CELL, GN, landJ, cloudShadowT, C, WATERHOLE, waterholeY, poolShoreM, sunTint } from './coast.js';
+import { lookColor, lookNumber, duskLight } from './look.js';
 import { seaPiece } from './sea-mesh.js';
 import { RING, SAND_HEX } from './ground.js';
-import { PALETTE, shoreFoam, wHash, wNoise, rs, aaStep, netAt, lightNet, foamFine, foamLaceAt, shoreBase, shoreWave, shoreWaveH } from './toon-water.js';
+import { PALETTE, shoreFoam, wHash, wNoise, rs, aaStep, netAt, shallowLightNet, foamFine, foamLaceAt, scallop, shoreBase, shoreWave, shoreWaveH, lagoonBankMask, LAGOON_SILT } from './toon-water.js';
 
 const PIECE = 128, K = 2.5;   // K: the little swell was tuned on a small island, so it is stretched to real size
 
@@ -20,7 +20,28 @@ function pieceGeometry(i0, j0) {
   g.setAttribute('position', new THREE.BufferAttribute(piece.pos, 3));
   g.setAttribute('ter', new THREE.BufferAttribute(piece.ter, 4));
   g.setAttribute('ek', new THREE.BufferAttribute(piece.ek, 1));
-  g.setIndex(piece.idx);
+  const x0 = i0 * CELL - HALF, z0 = j0 * CELL - HALF;
+  const reachesLagoon = x0 < 115 && x0 + PIECE * CELL > -87 && z0 < 278 && z0 + PIECE * CELL > 109;
+  if (reachesLagoon) {
+    const open = [], lagoon = [];
+    for (let i = 0; i < piece.idx.length; i += 3) {
+      const a = piece.idx[i], b = piece.idx[i + 1], c = piece.idx[i + 2];
+      const x = (piece.pos[a * 3] + piece.pos[b * 3] + piece.pos[c * 3]) / 3;
+      const z = (piece.pos[a * 3 + 2] + piece.pos[b * 3 + 2] + piece.pos[c * 3 + 2]) / 3;
+      const part = x > -90 && x < 118 && z > 106 && z < 281 ? lagoon : open;
+      part.push(a, b, c);
+    }
+    if (lagoon.length) {
+      if (open.length) g.addGroup(0, open.length, 0);
+      g.addGroup(open.length, lagoon.length, 1);
+      g.setIndex(open.concat(lagoon));
+    } else g.setIndex(open);
+  } else if (piece.distant.length < piece.idx.length) {
+    g.setIndex(piece.idx.concat(piece.distant));
+    g.userData.detail = { near: piece.idx.length, far: piece.distant.length, close: true };
+    g.setDrawRange(0, piece.idx.length);
+    g.computeBoundingBox();
+  } else g.setIndex(piece.idx);
   g.computeBoundingSphere();
   return g;
 }
@@ -53,8 +74,34 @@ export function createSea(scene, sunDir) {
     direct({ lightNode }) { if (lightNode.shadowNode !== null) this.lit.mulAssign(lightNode.shadowNode); }
     finish({ context }) { context.outgoingLight.rgb.assign(diffuseColor.rgb.mul(mix(SHADE, vec3(1), this.lit))); }
   }
-  const SUN_DIR = uniform(sunDir.clone()), SUN_COL = C('#ffe0ad'), FOAM = C('#edf0e9');
-  const SAND = C(SAND_HEX), SHALLOW = C(PALETTE.shallow), TMID = C(PALETTE.mid), TDEEP = C(PALETTE.deep), TCREST = C(PALETTE.crest);
+  const SUN_DIR = uniform(sunDir), SUN_COL = lookColor('#ffe0ad', '#ffe0ad', '#ffbd91');
+  const sunAxis = normalize(SUN_DIR.xz);
+  const acrossSun = vec2(sunAxis.y.negate(), sunAxis.x);
+  const FOAM = lookColor('#edf0e9', '#edf0e9', '#ac9eb8');
+  const sunlitCrests = (along, across, ripple, detail, gust, t) => {
+    // Short wavelets catch light in moving patches rather than across a whole crest at once.
+    const flecks = wNoise(vec2(along.mul(0.94).sub(t.mul(0.32)), across.mul(0.49).add(t.mul(0.08))));
+    const localCrest = smoothstep(-0.11, 0.67, ripple.add(flecks.sub(0.5).mul(0.63)));
+    const patches = smoothstep(0.19, 0.73, mix(flecks, gust, 0.29));
+    return mix(0.34, localCrest.mul(mix(0.28, 1.0, patches)), detail);
+  };
+  const duskWater = (col, view, normal, rippleLight, coverage) => {
+    const ray = reflect(view.negate(), normal);
+    const side = dot(ray.xz, acrossSun);
+    const skyHeight = ray.y.sub(SUN_DIR.y);
+    const towardSun = smoothstep(0.38, 0.84, dot(ray.xz, sunAxis));
+    const grazing = pow(float(1).sub(view.y.clamp(0, 1)), 2.0);
+    // A broad reflection of the warm sky with a narrower path of bright, broken ripple crests.
+    const spread = side.mul(side), elev = skyHeight.mul(skyHeight);
+    const glow = exp(spread.mul(16).add(elev.mul(6)).negate()).mul(towardSun).mul(0.89);
+    const spark = exp(spread.mul(148).add(elev.mul(24)).negate()).mul(towardSun);
+    const glints = spark.mul(mix(0.15, 1, smoothstep(0.27, 0.76, rippleLight)));
+    const twilight = mix(col.mul(vec3(0.76, 0.48, 0.88)), C('#673673'), grazing.mul(0.79));
+    const warm = mix(twilight, C('#ff7025'), glow);
+    const silver = mix(warm, C('#ffe977'), glints).add(C('#fff0cf').mul(glints.mul(0.24)));
+    return mix(col, silver, coverage);
+  };
+  const SAND = lookColor(SAND_HEX, SAND_HEX, '#b6a590'), SHALLOW = C(PALETTE.shallow), TMID = C(PALETTE.mid), TDEEP = C(PALETTE.deep), TCREST = C(PALETTE.crest);
   // small swell, 3 sines: x = height, yz = slope
   const swell = (p, t) => {
     const a = dot(p, vec2(0.8, 0.6)).mul(0.9).add(t.mul(1.4));
@@ -97,9 +144,7 @@ export function createSea(scene, sunDir) {
     col.assign(mix(col, TMID, smoothstep(1.0, 6.0, dz)));
     col.assign(mix(col, TDEEP, smoothstep(5.0, 20.0, dz)));
     // ---- the light net in the shallows, in drifting patches
-    const netK = float(1).sub(smoothstep(4.0, 16.0, depth)).mul(smoothstep(-0.5, 1.0, sd))
-      .mul(smoothstep(0.2, 0.65, wNoise(P.mul(0.025).add(vec2(t.mul(0.01), 0))).mul(0.7).add(wNoise(P.mul(0.09)).mul(0.3)))).mul(0.85);
-    col.assign(mix(col, mix(col, C('#dcebe2'), 0.55), lightNet(P, 2.6, t, 0.075).mul(netK)));
+    col.assign(mix(col, mix(col, C('#dcebe2'), 0.55), shallowLightNet(P, depth, sd, t)));
     // ---- out at sea: big soft light patches, two-tone painted shapes
     const big = netAt(P.add(vec2(t.mul(0.6), t.mul(0.25))), 34.0, t.mul(0.4));
     const patchK = rs(0.75, 0.25, big.a);
@@ -166,13 +211,69 @@ export function createSea(scene, sunDir) {
     const tw = sin(fract(t.mul(0.9).add(h.mul(17.0))).mul(3.14159));
     const sp = star.mul(step(h, 0.6)).mul(tw).mul(smoothstep(0.02, 0.25, glint.mul(okSp)));
     col.addAssign(SUN_COL.mul(sp).mul(0.52));
+    If(duskLight, () => {
+      col.assign(duskWater(col, V, N, tone, smoothstep(0.035, 0.82, depth)));
+    });
     return col.mul(mix(1.0, 0.8, cloudShadowT(P)));
   })();
 
-  let pieces = 0;
+  // In the lagoon, let the existing wet ground show through the last few centimetres of water.
+  // Keep this transparent pass local so the open sea can stay opaque.
+  const lagoonWater = mat.clone();
+  lagoonWater.setupLightingModel = mat.setupLightingModel;
+  Object.assign(lagoonWater, { transparent: true, depthWrite: false,
+    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
+    blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    blendEquationAlpha: THREE.AddEquation, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+  });
+  lagoonWater.positionNode = Fn(() => {
+    const p = positionLocal;
+    return mix(mat.positionNode, p.add(vec3(0, 0.012, 0)), lagoonBankMask(p.xz));
+  })();
+  lagoonWater.opacityNode = Fn(() => {
+    const m = lagoonBankMask(positionWorld.xz);
+    const depth = attribute('ter', 'vec4').x.negate();
+    return mix(1.0, smoothstep(0.005, 0.19, depth), m);
+  })();
+  lagoonWater.colorNode = Fn(() => {
+    const P = positionWorld.xz, t = time;
+    const depth = attribute('ter', 'vec4').x.negate();
+    const view = normalize(cameraPosition.sub(positionWorld));
+    const shore = depth.mul(12);
+    const shelf = depth.mul(7).add(wNoise(P.mul(0.24).add(t.mul(0.045))).sub(0.5).mul(0.38)).max(0);
+    const shallows = lookColor('#7cbaad', '#72cbbd', '#b67474');
+    const channel = lookColor('#347480', '#268e9c', '#63375d');
+    const col = mix(mix(LAGOON_SILT, shallows, 0.55), shallows, smoothstep(0, 1.6, shelf)).toVar();
+    col.assign(mix(col, channel, smoothstep(1, 6, shelf)));
+    col.assign(mix(col, TDEEP, smoothstep(5, 20, shelf)));
+    const net = shallowLightNet(P, shelf, shore, t);
+    const deep = smoothstep(0.12, 0.6, depth);
+    const skyTint = lookColor('#abc4bd', '#b4dcea', '#d67a7a');
+    const reflection = rs(0.64, 0.025, view.y).mul(mix(0.15, 0.36, deep));
+    col.assign(mix(col, skyTint, reflection));
+    col.assign(mix(col, C('#d3f2dd'), net.mul(0.56)));
+    const flow = vec2(t.mul(0.13), t.mul(-0.21));
+    const wash = scallop(P.add(flow), 3.5);
+    const bank = depth.add(wash.sub(0.5).mul(0.10));
+    const foamAmount = (float(1).sub(aaStep(0.038, abs(bank.sub(0.12)))))
+      .mul(smoothstep(0.22, 0.81, wash)).mul(shoreFoam).mul(0.44);
+    const lace = netAt(P.add(flow), 1.6, t.mul(0.5));
+    col.assign(mix(col, FOAM, foamLaceAt(lace, foamFine(P, lace), foamAmount).mul(0.75)));
+    If(duskLight, () => {
+      const tilt = vec3(wash.sub(0.5).mul(0.05), 1, net.sub(0.3).mul(0.06));
+      col.assign(duskWater(col, view, normalize(tilt), wash, mix(0.31, 1, deep)));
+    });
+    col.mulAssign(mix(1, 0.8, cloudShadowT(P)));
+    // Blend with the open-sea shader only at the inlet.
+    const inlet = lagoonBankMask(P);
+    If(inlet.lessThan(0.999), () => { col.assign(mix(mat.colorNode, col, inlet)); });
+    return col;
+  })();
+  const visibleSea = [], forward = new THREE.Vector3(), offset = new THREE.Vector3();
   for (let j0 = 0; j0 < GN - 1; j0 += PIECE) for (let i0 = 0; i0 < GN - 1; i0 += PIECE) {
     const g = pieceGeometry(i0, j0); if (!g) continue;
-    const m = new THREE.Mesh(g, mat); m.name = 'sea'; m.receiveShadow = true; scene.add(m); pieces++;
+    const m = new THREE.Mesh(g, g.groups.length ? [mat, lagoonWater] : mat);
+    m.name = 'sea'; m.receiveShadow = true; scene.add(m); visibleSea.push(m);
   }
   const ring = new THREE.Mesh(ringGeometry(), mat);
   ring.name = 'sea-far'; ring.frustumCulled = false;
@@ -206,24 +307,45 @@ export function createSea(scene, sunDir) {
     const wm = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: false });
     Object.assign(wm, { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
       blendEquationAlpha: THREE.AddEquation, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
-    wm.opacityNode = float(1).sub(smoothstep(-0.7, 0.8, attribute('wm', 'float')));
+    wm.forceSinglePass = true;
+    // Use the coast's toon palette and warped cell texture at the pool's smaller scale.
+    const shore = positionWorld.xz;
+    const depth = attribute('wm', 'float').negate();
+    const lobe = scallop(shore.add(vec2(time.mul(0.12), 0)), 3.5);
+    const lip = depth.add(lobe.sub(0.5).mul(0.62)).add(sin(time.mul(1.6).add(lobe.mul(3))).mul(0.13));
+    wm.opacityNode = smoothstep(-0.06, 0.96, lip).mul(0.78).add(smoothstep(0.5, 3, depth).mul(0.22));
     wm.colorNode = Fn(() => {
-      const P = positionWorld.xz, m = attribute('wm', 'float');
-      const shallow = C(lookK('#93c3c4', '#5fcbf7')), mid = C(lookK('#6aaab8', '#1fb0f8')), deep = C(lookK('#4f93ad', '#0a98f0'));
-      const col = mix(mix(shallow, mid, smoothstep(-0.5, -7.0, m)), deep, smoothstep(-7.0, -22.0, m)).toVar();
-      // painted ripples: thin paler lines that curl and drift slowly, in loose patches
-      const w = wNoise(P.mul(0.05).add(vec2(time.mul(0.012), 0.0)));
-      const l1 = sin(P.y.mul(0.5).add(sin(P.x.mul(0.11).add(w.mul(6.0))).mul(1.8)).add(w.mul(10.0)).add(time.mul(0.22)));
-      const l2 = sin(P.y.mul(0.83).sub(P.x.mul(0.19)).add(sin(P.x.mul(0.07).sub(w.mul(5.0))).mul(2.3)).sub(time.mul(0.17)));
-      const patch = smoothstep(0.38, 0.6, wNoise(P.mul(0.035).add(9.0)));
-      const line = max(smoothstep(0.92, 0.985, l1), smoothstep(0.95, 0.99, l2).mul(0.7)).mul(patch.mul(0.75).add(0.25));
-      col.assign(mix(col, mix(col, C(lookK('#b9dcdc', '#9fe2ff')), 0.75), line.mul(0.6)));
-      // long soft bands of lighter water
-      const band = smoothstep(0.5, 0.62, wNoise(vec2(P.x.mul(0.03).add(time.mul(0.02)), P.y.mul(0.13))));
-      col.assign(mix(col, col.mul(1.07), band.mul(0.5)));
-      // the wet line where the water meets the sand
-      const edge = smoothstep(-1.6, 0.4, m.add(sin(P.x.mul(0.9).add(P.y.mul(0.7)).add(time.mul(0.6))).mul(0.25)));
-      col.assign(mix(col, C(lookK('#cfe2dc', '#d6f3fb')), edge.mul(0.65)));
+      const P = positionWorld.xz;
+      const drift = vec2(time.mul(0.22), time.mul(-0.28));
+      const pools = scallop(P.add(drift), 12);
+      const bed = lip.add(pools.sub(0.5).mul(4.6));
+      const band = (at, w) => smoothstep(at - w, at + w, bed);
+      const col = mix(SHALLOW, TCREST, band(2.8, 0.23)).toVar();
+      col.assign(mix(col, TMID, band(6.3, 0.44)));
+      col.assign(mix(col, mix(TMID, TDEEP, 0.53), band(12, 0.7)));
+      col.assign(mix(col, TDEEP, band(21, 0.9)));
+      const net = shallowLightNet(P, depth, depth.mul(2), time).mul(0.34);
+      col.assign(mix(col, C('#cdebdc'), net));
+      // Two scales of short, drifting strokes, broken apart by the larger swells.
+      const swell = scallop(vec2(P.x.mul(0.37), P.y.add(pools.mul(1.6))).add(drift), 3.9);
+      const wave = scallop(vec2(P.x.mul(0.22), P.y.add(swell.mul(0.55))).sub(drift), 1.43);
+      const view = normalize(cameraPosition.sub(positionWorld));
+      const open = smoothstep(0.55, 3, depth);
+      const sky = lookColor('#c3c7b8', '#a4d7eb', '#c1a4af');
+      const shine = aaStep(0.69, swell.add(pools.sub(0.5).mul(0.35)));
+      const glint = aaStep(0.86, wave.add(swell.sub(0.5).mul(0.26)));
+      col.assign(mix(col, sky, rs(0.46, 0.04, view.y).mul(0.27).mul(open)));
+      col.assign(mix(col, TCREST, shine.mul(open).mul(0.52)));
+      col.assign(mix(col, FOAM, glint.mul(open).mul(0.75)));
+      // A broken lip of foam over the pale shelf.
+      const curl = float(1).sub(aaStep(0.18, abs(lip.sub(0.91))));
+      const wash = float(1).sub(aaStep(0.10, abs(lip.sub(1.5).sub(lobe.mul(0.45)))));
+      const foam = curl.mul(smoothstep(0.08, 0.31, lobe)).add(wash.mul(aaStep(0.53, lobe)));
+      col.assign(mix(col, FOAM, foam.mul(shoreFoam).mul(0.92)));
+      If(duskLight, () => {
+        const normal = normalize(vec3(wave.sub(0.5).mul(0.09), 1, swell.sub(0.5).mul(0.11)));
+        col.assign(duskWater(col, view, normal, glint.add(shine.mul(0.3)).min(1), open));
+      });
       return col.mul(sunTint(P));
     })();
     const pool = new THREE.Mesh(g, wm);
@@ -231,5 +353,23 @@ export function createSea(scene, sunDir) {
     pool.position.set(cx, waterholeY(), cz);
     scene.add(pool);
   }
-  return { pieces };
+  return {
+    pieces: visibleSea.length,
+    update(camera) {
+      // The same distant silhouette as the ground covers fully fogged sea.
+      camera.getWorldDirection(forward);
+      for (const mesh of visibleSea) {
+        const geo = mesh.geometry, detail = geo.userData.detail;
+        if (detail) {
+          const close = geo.boundingBox.distanceToPoint(camera.position) < (detail.close ? 178 : 152);
+          if (close !== detail.close) {
+            detail.close = close;
+            geo.setDrawRange(close ? 0 : detail.near, close ? detail.near : detail.far);
+          }
+        }
+        const ball = geo.boundingSphere;
+        mesh.visible = offset.subVectors(ball.center, camera.position).dot(forward) < scene.fog.far + ball.radius + 32;
+      }
+    },
+  };
 }

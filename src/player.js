@@ -50,7 +50,9 @@ export function createPlayer(camera, dom, ui) {
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', clearInput);
-  ui.modeBtn.addEventListener('click', () => { if (enabled && !rallyFlight) mode === 'walk' ? takeOff() : setMode('walk'); });
+  const enterFly = () => { if (enabled && !rallyFlight && mode === 'walk') takeOff(); };
+  ui.flyBtn.addEventListener('click', enterFly);
+  ui.walkBtn.addEventListener('click', () => { if (enabled && !rallyFlight && mode === 'fly') setMode('walk'); });
 
   // wheel: zoom in / out in the air; while walking, scrolling out takes off
   dom.addEventListener('wheel', (e) => {
@@ -165,8 +167,13 @@ export function createPlayer(camera, dom, ui) {
     camera.rotation.set(pitch, yaw, 0, 'YXZ');
   }
   return {
-    update,
+    update, enterFly,
     get mode() { return mode; },
+    get pose() {
+      return mode === 'fly'
+        ? [fly.pos.x, fly.pos.z, fly.pos.y, fly.yaw, fly.pitch, mode]
+        : [pos.x, pos.z, pos.y, yaw, pitch, mode];
+    },
     get enabled() { return enabled; },
     set enabled(v) { enabled = v; if (!v) clearInput(); },
     startRallyFlight() {

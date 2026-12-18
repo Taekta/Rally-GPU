@@ -10,6 +10,26 @@
   "kind": "Truck"
  },
  {
+  "id": "purple_coupe",
+  "name": "Purple Coupe",
+  "file": "cars/purple_coupe.glb",
+  "tris": 170000,
+  "MB": 6.4,
+  "credit": "",
+  "cls": "Fun",
+  "kind": "Car"
+ },
+ {
+  "id": "black_pink_suv",
+  "name": "Pink SUV",
+  "file": "cars/black_pink_suv.glb",
+  "tris": 190000,
+  "MB": 7.3,
+  "credit": "",
+  "cls": "Fun",
+  "kind": "Truck"
+ },
+ {
   "id": "bus",
   "name": "School Bus",
   "file": "cars/bus.glb",
@@ -18,16 +38,6 @@
   "credit": "School bus / shkatulochka (https://sketchfab.com/kycokcaxara) / CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
   "cls": "Fun",
   "kind": "Truck"
- },
- {
-  "id": "ariel",
-  "name": "Ariel Coupe Rally",
-  "file": "cars/ariel.glb",
-  "tris": 40502,
-  "MB": 1.24,
-  "credit": "Ariel_coupe rally / orcha (https://sketchfab.com/gandoplyas) / CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
-  "cls": "Rally",
-  "kind": "Car"
  },
  {
   "id": "lancer",
@@ -60,16 +70,6 @@
   "kind": "Car"
  },
  {
-  "id": "astra",
-  "name": "Astra V8 DTM",
-  "file": "cars/astra.glb",
-  "tris": 46972,
-  "MB": 2.53,
-  "credit": "2003 Opel Astra V8 Coupe DTM / Dave Love SketchFab (https://sketchfab.com/Tyler_Dave) / CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
-  "cls": "Track",
-  "kind": "Car"
- },
- {
   "id": "impreza",
   "name": "Subaru Impreza",
   "file": "cars/impreza.glb",
@@ -80,16 +80,6 @@
   "kind": "Car"
  },
  {
-  "id": "tacoma",
-  "name": "Tacoma Baja",
-  "file": "cars/tacoma.glb",
-  "tris": 90537,
-  "MB": 2.93,
-  "credit": "Toyota Tacoma Baja Truck / DRIVER-FIRE (https://sketchfab.com/DRIVER-FIRE) / CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
-  "cls": "Off-road",
-  "kind": "Truck"
- },
- {
   "id": "maz",
   "name": "MAZ 6440RR",
   "file": "cars/maz.glb",
@@ -98,16 +88,6 @@
   "credit": "MAZ-6440RR Dakar / Kevin Love SketchFab (https://sketchfab.com/Tyler_Kevin) / CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
   "cls": "Off-road",
   "kind": "Truck"
- },
- {
-  "id": "vaz",
-  "name": "VAZ 2108 Rally",
-  "file": "cars/vaz.glb",
-  "tris": 47418,
-  "MB": 4.06,
-  "credit": "VAZ-2108 Rally / matthew0451 (https://sketchfab.com/matthew0451) / CC-BY-NC-4.0 (http://creativecommons.org/licenses/by-nc/4.0/)",
-  "cls": "Rally",
-  "kind": "Car"
  },
  {
   "id": "baja",
@@ -148,26 +128,6 @@
   "credit": "gmc k-2500 / amogusstrikesback2 (https://sketchfab.com/amogusstrikesback2) / CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
   "cls": "Off-road",
   "kind": "Truck"
- },
- {
-  "id": "smgbuggy",
-  "name": "SMG Dakar Buggy",
-  "file": "cars/smgbuggy.glb",
-  "tris": 36008,
-  "MB": 1.48,
-  "credit": "smg buggy dakar / amogusstrikesback2 (https://sketchfab.com/amogusstrikesback2) / CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
-  "cls": "Off-road",
-  "kind": "Car"
- },
- {
-  "id": "sintura",
-  "name": "Sintura S99",
-  "file": "cars/sintura.glb",
-  "tris": 10409,
-  "MB": 0.5,
-  "credit": "1999 Sintura S99 / Dave Love SketchFab (https://sketchfab.com/Tyler_Dave) / CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
-  "cls": "Track",
-  "kind": "Car"
  },
  {
   "id": "impreza02",

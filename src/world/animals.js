@@ -4,23 +4,54 @@
 // like the trees (flat colour in sun, one hard blue-leaning shadow tone). Gemini Terrain's painted WebGL shader,
 // wildlife scenes, animal shadow picture and grass bending are not brought over.
 import * as THREE from 'three/webgpu';
-import { Fn, cameraPosition, dot, float, fwidth, length, max, min, mix, modelWorldMatrix, modelWorldMatrixInverse, normalWorld, positionGeometry, positionLocal, positionWorld, smoothstep, step, texture, uniform, uv, vec3, vec4 } from 'three/tsl';
+import { Fn, attribute, cameraPosition, dot, float, fwidth, length, max, min, mix, modelWorldMatrix, modelWorldMatrixInverse, normalWorld, positionGeometry, positionLocal, positionWorld, smoothstep, step, texture, uniform, uv, vec2, vec3, vec4, normalMap } from 'three/tsl';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { KINDS, measureAnimal, cloneAnimal, walkRate } from './animal-model.js';
-import { HALF, heightJ, landJ, slopeJ, sunTint, PLAIN_TREE, WATERHOLE, waterholeY, poolShoreM, SAFARI } from './coast.js';
+import { FOOT_BONES, KINDS, measureAnimal, cloneAnimal, walkRate } from './animal-model.js';
+import { CORE } from './highlands.js';
+import { loadGait } from './animal-motion.js';
+import { HALF, heightJ, landJ, slopeJ, sunTint, PLAIN_TREE, WATERHOLE, waterholeY, poolShoreM } from './coast.js';
 
 const DIR = './models/animals/';
 const RUN_CLIP = { zebra: 'Run', elephant_b: 'TRS|run', giraffe_motions: 'loopRun', rhino_rebuilt: 'running' };
+const FLAMINGO_EYE = { tint: '#211f29' };
+
+// Paint the existing mesh in its bind pose so markings follow each bone as the bird moves.
+function paintFlamingo(mesh) {
+  const { position, skinIndex, skinWeight } = mesh.geometry.attributes;
+  const wings = mesh.skeleton.bones.map(bone => /^Wing_|^Tail_/.test(bone.name));
+  const rose = new THREE.Color('#efa4a6'), ivory = new THREE.Color('#ffdbca');
+  const coral = new THREE.Color('#d96582'), legs = new THREE.Color('#ba6f83');
+  const bill = new THREE.Color('#f8c3a5'), tip = new THREE.Color('#302935');
+  const colour = new THREE.Color(), rgb = new Float32Array(position.count * 3);
+  const { smoothstep } = THREE.MathUtils;
+  for (let i = 0; i < position.count; i++) {
+    const x = Math.abs(position.getX(i)), y = position.getY(i), z = position.getZ(i);
+    let wing = 0;
+    for (let k = 0; k < 4; k++) {
+      if (wings[skinIndex.getComponent(i, k)]) wing += skinWeight.getComponent(i, k);
+    }
+    const back = smoothstep(y, 29.0, 36.2);
+    const neck = smoothstep(y, 33.5, 43.0);
+    const feathers = smoothstep(wing, 0.22, 0.9) * (0.75 + 0.25 * smoothstep(x, 3.8, 5.8));
+    const anklet = smoothstep(y, 0.9, 3.3);
+    const beak = smoothstep(z, 10.25, 11.3) * smoothstep(y, 42.0, 45.1);
+    const darkBill = smoothstep(z, 12.25, 13.35);
+    colour.copy(rose).lerp(ivory, Math.max(back * 0.84, neck * 0.70)).lerp(coral, feathers * 0.86);
+    colour.lerp(legs, (1 - smoothstep(y, 21.4, 27.5)) * (0.85 + 0.15 * anklet));
+    colour.lerp(bill, beak).lerp(tip, beak * darkBill).toArray(rgb, i * 3);
+  }
+  mesh.geometry.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+}
 // Coat colours from Gemini Terrain's savanna-animal-paint.js (one = one colour times the texture's light and dark,
 // two = dark / light picked from the texture by brightness at 'split'; none = the texture's own colours).
 const COAT = {
   elephant_b: { one: '#a28c7c' }, rhino_rebuilt: { one: '#a28c7c' },
   giraffe_motions: { two: ['#cc5f18', '#f2c57c'], split: 0.58 },
   zebra: { two: ['#1c1815', '#f2e6d2'], split: 0.40, far: true },   // far: see toonMaterial
-  // palette = four colours picked by the texture's brightness; tint = one flat colour (the flamingo has no texture)
+  // Palette paints according to the texture's brightness. The flamingo uses vertex colours.
   gazelle: { palette: ['#2b1e16', '#a8683a', '#cf9060', '#f2e2cc'] },
-  ostrich: { palette: ['#141313', '#2e2b2a', '#5a504a', '#a8988f'] },
-  flamingo_b: { tint: '#fa6f9c' },
+  ostrich: { palette: ['#141313', '#2e2b2a', '#5a504a', '#a8988f'], feathers: true },
+  flamingo_b: { painted: true },
   alligator_b: { one: '#638a44' }, alligator_a: { one: '#638a44' },   // olive green times the skin's own light and dark, as in Gemini Terrain
   // owner 2026-12-10 'all' animals of Gemini Terrain: colours from its savanna-animal-paint.js
   hippo_a: { one: '#6f5c5a' }, hippo_b: { one: '#6f5c5a' },
@@ -36,13 +67,9 @@ const PLAN = [
   { kind: 'giraffe_motions', herds: 3, n: [2, 3], calf: ['giraffe_calf', 0.3] },
   { kind: 'rhino_rebuilt', herds: 2, n: [1, 2] },
   { kind: 'ostrich', herds: 2, n: [2, 3] },
-  { kind: 'flamingo', herds: 1, n: [10, 14], where: 'lagoon' },
+  { kind: 'flamingo', herds: 1, n: [10, 14], where: 'lagoon', safari: true },
 ];
-// The bigger map (2026-12-10). FAR: extra herds on the new land outside the old 1 km square (the old herds above
-// keep their places). FIXED: the herds of the two places in the owner's pictures (docs/safari-ref): giraffes with
-// a calf by the giant acacia and zebras behind it; elephants and rhinos at the waterhole. at = herd centre, r = its ground.
-// Owner 2026-12-10 (phone pictures): "fewer animals there". The roaming herds of the new land are about halved
-// (was 4, 4, 2, 3, 2, 3 herds); the fixed herds along the Safari track below stay, so every kind is still met.
+// Background herds for Walk and Explore. Safari uses the marked herds below and the lagoon flock.
 const FAR = [
   { kind: 'zebra', herds: 2, n: [4, 6] },
   { kind: 'gazelle', herds: 2, n: [3, 5] },
@@ -51,30 +78,43 @@ const FAR = [
   { kind: 'rhino_rebuilt', herds: 1, n: [1, 2] },
   { kind: 'ostrich', herds: 1, n: [2, 3] },
 ];
-// Owner 2026-12-10, late: "I literally saw 3 animals in 1 spot" -> picked "one kind per stop". Twelve kinds, twelve places
-// spread round the Safari bush track (1.7 km, so 100 to 190 m of driving between stops), each on the outer side of its
-// stretch so no other stretch of the track comes near it. Only the giraffes kept their old place (by the giant acacia,
-// the owner's reference picture). Water animals have one side of the waterhole each: alligators on the south bank,
-// flamingos wading at the east end, hippos on the north bank. Two herds with the same name on the list (both
-// alligators, both hippos, the pride and the big male lion) stand together and are one stop.
-// at = herd centre, r = its ground, where = pool (wading) / bank (dry, by the waterline), stopAt = from how far the car
-// stops for it (the far banks are about 90 m from the track; 75 m otherwise).
+// Fixed herds and their home grounds. The pool's flamingos and the elephants near the scenic waterhole
+// remain available in Walk and Explore. Safari meets its flamingos at the coastal lagoon.
 const FIXED = [
-  { kind: 'baboon', at: [WATERHOLE[0] - 189, WATERHOLE[1] - 86], r: 14, n: [5, 6] },
-  { kind: 'alligator_b', at: [WATERHOLE[0] - 22, WATERHOLE[1] - 41], r: 9, n: [2, 3], where: 'bank' },
-  { kind: 'alligator_a', at: [WATERHOLE[0] - 46, WATERHOLE[1] - 36], r: 8, n: [1, 2], where: 'bank' },
+  { kind: 'ostrich', at: [43, 720], r: 14, n: [2, 3], safari: true },
+  { kind: 'zebra', at: [103, -440], r: 20, n: [5, 6], safari: true },
+  { kind: 'leopard', at: [-64, -907], r: 5, n: [1, 1], safari: true },
+  { kind: 'lion_cotw', at: [514, -826], r: 7, n: [1, 1], safari: true },
+  { kind: 'lion_walk', at: [532, -829], r: 12, n: [3, 3], safari: true },
+  { kind: 'gazelle', at: [897, -579], r: 20, n: [4, 5], safari: true },
+  { kind: 'giraffe_motions', at: [PLAIN_TREE[0] - 8, PLAIN_TREE[1] + 16], r: 12, n: [2, 2], calf: ['giraffe_calf', 0.6], safari: true },
+  { kind: 'alligator_b', at: [WATERHOLE[0] - 22, WATERHOLE[1] - 41], r: 9, n: [2, 3], where: 'bank', safari: true },
+  { kind: 'alligator_a', at: [WATERHOLE[0] - 46, WATERHOLE[1] - 36], r: 8, n: [1, 2], where: 'bank', safari: true },
+  { kind: 'rhino_rebuilt', at: [584, -325], r: 12, n: [2, 2], calf: ['rhino_calf', 1], calfN: 1, safari: true },
+  { kind: 'baboon', at: [319, -332], r: 11, n: [4, 5], safari: true },
+  { kind: 'elephant_b', at: [143, 409], r: 17, n: [3, 3], calf: ['elephant_calf', 0.5], safari: true },
+  { kind: 'hippo_a', at: [WATERHOLE[0] + 10, WATERHOLE[1] + 42], r: 9, n: [2, 3], where: 'bank', calf: ['hippo_calf', 0.5], safari: true },
+  { kind: 'hippo_b', at: [WATERHOLE[0] + 10, WATERHOLE[1] + 34], r: 9, n: [2, 2], where: 'pool', safari: true },
   { kind: 'elephant_b', at: [WATERHOLE[0] + 94, WATERHOLE[1] - 126], r: 13, n: [3, 3], calf: ['elephant_calf', 0.5] },
-  { kind: 'zebra', at: [PLAIN_TREE[0] - 64, PLAIN_TREE[1] + 123], r: 20, n: [5, 6] },
-  { kind: 'giraffe_motions', at: [PLAIN_TREE[0] - 8, PLAIN_TREE[1] + 16], r: 12, n: [2, 2], calf: ['giraffe_calf', 0.6] },
-  { kind: 'lion_cotw', at: [PLAIN_TREE[0] - 11, PLAIN_TREE[1] - 105], r: 6, n: [1, 1] },
-  { kind: 'lion_walk', at: [PLAIN_TREE[0] + 65, PLAIN_TREE[1] - 110], r: 10, n: [3, 3] },
-  { kind: 'rhino_rebuilt', at: [PLAIN_TREE[0] + 79, PLAIN_TREE[1] + 76], r: 12, n: [2, 2], calf: ['rhino_calf', 1], calfN: 1 },   // calfN: exactly one baby
-  { kind: 'leopard', at: [PLAIN_TREE[0] + 48, PLAIN_TREE[1] + 266], r: 5, n: [1, 1] },   // the least grassy spot on that stretch
-  { kind: 'flamingo', at: [WATERHOLE[0] + 80, WATERHOLE[1] + 20], r: 10, n: [8, 10], where: 'pool', stopAt: 100 },   // north-east corner: out of reach of the track's south stretch
-  { kind: 'ostrich', at: [WATERHOLE[0] + 133, WATERHOLE[1] + 140], r: 14, n: [2, 3] },   // tall grass there: the ostriches stand over it
-  { kind: 'hippo_a', at: [WATERHOLE[0] + 10, WATERHOLE[1] + 42], r: 9, n: [2, 3], where: 'bank', calf: ['hippo_calf', 0.5], stopAt: 105 },
-  { kind: 'hippo_b', at: [WATERHOLE[0] + 10, WATERHOLE[1] + 34], r: 9, n: [2, 2], where: 'pool', stopAt: 105 },
-  { kind: 'gazelle', at: [WATERHOLE[0] - 162, WATERHOLE[1] + 102], r: 20, n: [4, 5] },
+  { kind: 'flamingo', at: [WATERHOLE[0] + 80, WATERHOLE[1] + 20], r: 10, n: [8, 10], where: 'pool' },
+];
+// Background wildlife only. Placed after the original herds so the existing
+// sightings keep the same animals, positions and sequence of random choices.
+const OUTER_HERDS = [
+  { kind: 'baboon', at: [228, -1550], n: [4, 5] },
+  { kind: 'gazelle', at: [683, -1493], n: [3, 5] },
+  { kind: 'zebra', at: [-985, -1310], n: [4, 6] },
+  { kind: 'giraffe_motions', at: [1555, -1410], n: [2, 3] },
+  { kind: 'elephant_b', at: [1562, -830], n: [3, 3] },
+  { kind: 'zebra', at: [1465, 40], n: [4, 5] },
+  { kind: 'giraffe_motions', at: [1648, 330], n: [2, 3] },
+  { kind: 'rhino_rebuilt', at: [1244, 910], n: [1, 2] },
+  { kind: 'ostrich', at: [810, 1180], n: [2, 3] },
+  { kind: 'gazelle', at: [1660, 1840], n: [3, 4] },
+  { kind: 'elephant_b', at: [450, 1340], n: [2, 3] },
+  { kind: 'flamingo', at: [290, 1386], n: [6, 8], where: 'inlet' },
+  { kind: 'zebra', at: [-690, 1765], n: [4, 5] },
+  { kind: 'ostrich', at: [-1310, 1630], n: [2, 3] },
 ];
 // Owner 2026-12-10: "the scale of animal is off". The models were life size (elephant 3.2 m, giraffe 5.2 m), which
 // reads small next to this game's tall grass (up to about 1.6 m) and big umbrella trees. One number makes every
@@ -94,11 +134,21 @@ const toonShade = (c) => {
 function toonMaterial(src, coat, sun, haze) {
   const m = new THREE.MeshBasicNodeMaterial();
   const map = src.map || null;
+  const cutout = map && (src.transparent || src.alphaTest > 0);
+  const lightVector = uniform(sun), hazeColour = haze ? uniform(haze) : null;
+  if (src.normalMap) {
+    const scale = src.normalScale ?? { x: 1, y: 1 };
+    m.normalNode = normalMap(texture(src.normalMap, uv()), vec2(scale.x * 0.46, scale.y * 0.46));
+  }
   const srcCol = new THREE.Color().copy(src.color || new THREE.Color(1, 1, 1));
   m.colorNode = Fn(() => {
     // blur: the picture is read coarser (Gemini Terrain: the sharp lion 'looks dirty', lions keep blur 3)
-    const tex = map ? (coat?.blur ? texture(map, uv()).bias(float(coat.blur)) : texture(map, uv())).rgb : vec3(1, 1, 1);
-    const lum = dot(tex, vec3(0.2126, 0.7152, 0.0722)).sqrt();   // about sRGB brightness
+    const luminance = vec3(0.2126, 0.7152, 0.0722);
+    const original = map ? texture(map, uv()) : null;
+    const tex = original ? (coat?.blur ? original.bias(float(coat.blur)) : original).rgb : vec3(1, 1, 1);
+    const lum = dot(tex, luminance).sqrt();
+    const dist = length(cameraPosition.sub(positionWorld));
+    const detail = float(1).sub(smoothstep(22, 79, dist));
     let base;
     if (coat?.two) {
       const [d, l] = coat.two.map((h) => vec3(...new THREE.Color(h).toArray()));
@@ -116,22 +166,42 @@ function toonMaterial(src, coat, sun, haze) {
       const c = coat.palette.map((h) => vec3(...new THREE.Color(h).toArray()));
       const band = (t) => smoothstep(t - 0.035, t + 0.035, lum);   // soft steps: no speckle where the picture is noisy
       base = mix(mix(mix(c[0], c[1], band(0.25)), c[2], band(0.5)), c[3], band(0.75));
+    } else if (coat?.painted) {
+      base = attribute('color', 'vec3');
     } else if (coat?.tint) {
       base = vec3(...new THREE.Color(coat.tint).toArray());
     } else if (coat?.one) {
-      base = vec3(...new THREE.Color(coat.one).toArray()).mul(lum.mul(0.5).add(0.7));
+      const shade = mix(lum.mul(0.5).add(0.7), lum.mul(1.06).add(0.39), detail);
+      base = vec3(...new THREE.Color(coat.one).toArray()).mul(shade);
     } else {
       base = tex.mul(vec3(srcCol.r, srcCol.g, srcCol.b));
     }
-    const lit = dot(normalWorld, vec3(...sun.toArray()));
+    // Keep the painted palette as the main colour while letting the model's skin and markings show through.
+    if (original && coat) {
+      const skin = (coat.blur ? original.bias(float(1.6)) : original).rgb;
+      const skinTone = dot(skin, luminance).sqrt();
+      const relief = skinTone.sub(lum).mul(0.54).add(1).clamp(0.78, 1.25);
+      const textureMix = detail.mul(coat.one ? 0.38 : coat.two ? 0.19 : 0.24);
+      base = mix(base, skin.mul(coat.one ? 1.19 : 1.10), textureMix).mul(mix(1, relief, detail));
+    }
+    const lit = dot(normalWorld, lightVector);
     const edge = max(fwidth(lit).mul(0.5), 0.09);   // a soft band between sun side and shade side, not a hard line
     const sunSide = smoothstep(float(0.12).sub(edge), float(0.12).add(edge), lit);
     const col = mix(toonShade(base), base, sunSide).mul(sunTint(positionWorld.xz));
     // Far animals pale into the air more than the plain haze does (owner 2026-12-10: "too sharp for far away"), and
     // so do not pop when they are hidden past SEE_R.
-    return haze ? mix(col, vec3(haze.r, haze.g, haze.b), smoothstep(130, SEE_R, length(cameraPosition.sub(positionWorld))).mul(0.6)) : col;
+    const colour = haze ? mix(col, hazeColour, smoothstep(130, SEE_R, dist).mul(0.6)) : col;
+    // A custom colour replaces the material map. Keep the source alpha for
+    // feather edges in both the visible pass and the sun shadow.
+    return cutout ? vec4(colour, original.a) : colour;
   })();
-  if (src.transparent || src.alphaTest > 0) { m.alphaTest = Math.max(0.5, src.alphaTest || 0); m.map = map; }
+  if (cutout && coat?.feathers && src.transparent) {
+    // Blend the fine white plume over the opaque body in a single pass.
+    m.transparent = true;
+    m.depthWrite = false;
+    m.forceSinglePass = true;
+    m.alphaTest = 0.04;
+  } else if (cutout) m.alphaTest = src.alphaTest || 0.5;
   m.side = src.side;
   return m;
 }
@@ -140,7 +210,7 @@ function toonMaterial(src, coat, sun, haze) {
 function rng(seed) { let s = seed % 2147483647; if (s <= 0) s += 2147483646; return () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646; }
 
 const plainOk = (x, z) => {
-  if (Math.abs(x) > HALF - 42 || Math.abs(z) > HALF - 42) return false;
+  if (Math.abs(x) > CORE - 42 || Math.abs(z) > CORE - 42) return false;
   const h = heightJ(x, z), l = landJ(x, z);
   // the green bank of the waterhole is fine to stand on, its water is not
   const bank = Math.hypot(x - WATERHOLE[0], z - WATERHOLE[1]) < 230;
@@ -156,25 +226,46 @@ const poolOk = (x, z) => {
 // lying on the waterhole's bank: dry ground within a few metres of its waterline
 const bankOk = (x, z) => { const s = poolShoreM(x, z); return s > 1.5 && s < 8 && slopeJ(x, z) < 0.3 && landJ(x, z).slat > 5; };
 const lagoonOk = (x, z) => {
+  // Keep the flamingos on the lagoon shelves, upstream of the driveable ford.
+  if (x < -48 || z > 230) return false;
   const h = heightJ(x, z);
   return h > -0.45 && h < -0.02 && landJ(x, z).fresh > 0.5;   // wading, sea level is 0
 };
 
-export function createAnimals(scene, sunDir, { phone = false } = {}) {
+const inletOk = (x, z) => {
+  const h = heightJ(x, z);
+  return h > -0.42 && h < -0.04;
+};
+export function createAnimals(scene, sunDir, { phone = false, receiveSun = m => m, solids = [] } = {}) {
+  // Limit collision checks to the few rocks and trunks within each herd's range.
+  const habitat = ([cx, cz]) => {
+    const near = solids.filter(s => Math.hypot(s.x - cx, s.z - cz) < 85);
+    return (x, z) => {
+      const o = landJ(x, z);
+      return heightJ(x, z) > 2.4 && o.rock < 0.15 && o.pan < 0.2 && o.wadi < 0.45 && slopeJ(x, z) < 0.26
+        && near.every(s => Math.hypot(s.x - x, s.z - z) > s.r + 3);
+    };
+  };
   const loader = new GLTFLoader();
   const R = rng(97);
   const animals = [];
   const models = {};
-  let ready = false;
+  let ready = false, drawn = 0, viewCamera = null;
 
   async function model(kind) {
     if (models[kind]) return models[kind];
     const asset = KINDS[kind].asset || kind;
-    const gltf = await loader.loadAsync(DIR + asset + '.glb');
+    const [gltf, gait] = await Promise.all([loader.loadAsync(DIR + asset + '.glb'), loadGait(kind)]);
+    if (kind === 'baboon' && gait) {
+      const i = gltf.animations.findIndex(c => c.name.replace(/^.*\|/, '') === 'Walk');
+      if (i >= 0) { gait.name = 'Walk'; gltf.animations[i] = gait; }
+    }
     const mats = new Map();
     gltf.scene.traverse((o) => {
       if (!o.isMesh) return;
-      const swap = (mt) => { if (!mats.has(mt)) mats.set(mt, toonMaterial(mt, COAT[asset], sunDir, scene.fog?.color)); return mats.get(mt); };
+      if (asset === 'flamingo_b' && o.isSkinnedMesh) paintFlamingo(o);
+      const coat = asset === 'flamingo_b' && !o.isSkinnedMesh ? FLAMINGO_EYE : COAT[asset];
+      const swap = (mt) => { if (!mats.has(mt)) mats.set(mt, receiveSun(toonMaterial(mt, coat, sunDir, scene.fog?.color))); return mats.get(mt); };
       o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material);
       o.castShadow = true; o.frustumCulled = false;
     });
@@ -182,6 +273,10 @@ export function createAnimals(scene, sunDir, { phone = false } = {}) {
     measured.scale *= ANIMAL_SIZE; measured.offset.multiplyScalar(ANIMAL_SIZE); measured.stride *= ANIMAL_SIZE;
     measured.height *= ANIMAL_SIZE; measured.length *= ANIMAL_SIZE; measured.width *= ANIMAL_SIZE;
     measured.clips.run = THREE.AnimationClip.findByName(gltf.animations, RUN_CLIP[asset]);
+    if (kind === 'leopard' && gait) {
+      measured.clips.run = gait;
+      measured.runStride = 300 * measured.scale;
+    }
     return (models[kind] = measured);
   }
 
@@ -197,31 +292,46 @@ export function createAnimals(scene, sunDir, { phone = false } = {}) {
   // half its length plus half the neighbour's plus 'gap' metres from every other animal; a calf stands nearer its mother.
   const roomy = (m, x, z, gap = 2.5, self = null) => !animals.some((o) => o !== self && Math.hypot(x - o.body.position.x, z - o.body.position.z) < (m.length + o.m.length) * 0.5 + gap);
   const place = (m, ok, cx, cz, r, tries, gap) => spot((x, z) => ok(x, z) && roomy(m, x, z, gap), cx, cz, r, tries) || spot((x, z) => ok(x, z) && roomy(m, x, z, gap), cx, cz, r * 1.8, tries);
-  // Owner 2026-12-10: "much more distance between stops". The roaming herds keep this far from the Safari bush track, so the
-  // car only stops at the fixed herds placed along it (it stops for any herd within 75 m).
-  const offTrack = (x, z) => { for (let i = 0; i < SAFARI.N; i += 3) if (Math.hypot(x - SAFARI.px[i], z - SAFARI.pz[i]) < 140) return false; return true; };
 
   function add(kind, m, x, z, home, ok) {
     const { body, inner } = cloneAnimal(m);
     const mixer = new THREE.AnimationMixer(inner);
     const act = (c) => (c ? mixer.clipAction(c) : null);
     const a = {
-      kind, m, body, mixer, home, ok, patch: ok === lagoonOk || ok === poolOk,
+      kind, m, body, mixer, home, ok, patch: ok === lagoonOk || ok === poolOk || ok === inletOk,
       walk: act(m.clips.walk), run: act(m.clips.run), idle: act(m.clips.idle || m.restClip), eat: act(m.clips.eat),
       state: 'stand', timer: 2 + R() * 10, target: null, yaw: R() * Math.PI * 2, cur: null,
       speed: KINDS[kind].speed, rate: walkRate(m, kind), calm: KINDS[kind].calm || 1,
     };
-    a.id = animals.length; a.rad = Math.max(0.45, Math.min(2.6, Math.max(m.height * 0.45, m.length * 0.4)));   // long animals (rhino, elephant) take their length's room a.acc = 0; a.calmT = 0;
+    a.id = animals.length;
+    a.feet = [];
+    const footNames = FOOT_BONES[KINDS[kind].asset || kind];
+    if (footNames) inner.traverse(part => { if (part.isBone && footNames.test(part.name)) a.feet.push(part); });
+    a.rad = Math.max(0.45, Math.min(2.6, Math.max(m.height * 0.45, m.length * 0.4)));
+    a.acc = 0; a.calmT = 0;
     if (m.restClip && a.idle) a.idle.time = m.restTime;
     // Tiny loose parts (eyes, claws: each its own draw) are only drawn close up: flamingo 3 draws -> 1, ostrich 11 -> 2.
     a.small = [];
-    body.traverse((o) => { if (o.isMesh && (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3 < 700) a.small.push(o); });
-    flatShadows(a);   // every animal (owner 2026-12-10: "animals cast no shadows"): the sun's shadow picture is only redrawn when the camera moves, and thin bodies hardly show in it
+    body.traverse((o) => {
+      if (!o.isMesh) return;
+      if ((o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3 < 700) a.small.push(o);
+      else o.layers.enable(2); // animated body silhouettes for the grass, skipping claws and eyes
+      // Count each animal once, after one of its body meshes actually submits a draw in the game view.
+      let before = 0;
+      o.onBeforeRender = (renderer) => { before = renderer.info.render.drawCalls; };
+      o.onAfterRender = (renderer, scene, camera) => {
+        if (camera !== viewCamera || a.drawnFrame === frameNo || renderer.info.render.drawCalls <= before) return;
+        a.drawnFrame = frameNo;
+        drawn++;
+      };
+    });
+    if (a.patch) flatShadows(a);   // silhouettes for birds on shallow water
     body.position.set(x, heightJ(x, z), z);
     body.rotation.y = a.yaw;
     play(a, R() < 0.5 && a.eat ? a.eat : a.idle);
     if (a.cur) a.cur.time = R() * a.cur.getClip().duration;
     mixer.update(0);
+    body.visible = false;
     scene.add(body);
     animals.push(a);
   }
@@ -234,16 +344,16 @@ export function createAnimals(scene, sunDir, { phone = false } = {}) {
     a.cur = action;
   }
 
-  (async () => {
+  const loaded = (async () => {
     for (const p of PLAN) {
       const kinds = [p.kind, ...(p.calf ? [p.calf[0]] : [])];
       try { for (const k of kinds) await model(k); } catch (e) { console.warn('animal model failed', p.kind, e); continue; }
       const ok = p.where === 'lagoon' ? lagoonOk : plainOk;
       for (let h = 0; h < (phone ? Math.ceil(p.herds / 2) : p.herds); h++) {
-        const c = p.where === 'lagoon' ? spot(ok, 8, 190, 70, 2000) : spot((x, z) => ok(x, z) && offTrack(x, z), 0, 0, 450, 400);
+        const c = p.where === 'lagoon' ? spot(ok, 8, 190, 70, 2000) : spot(ok, 0, 0, 450, 400);
         if (!c) continue;
         const n = p.n[0] + Math.floor(R() * (p.n[1] - p.n[0] + 1));
-        const home = { x: c[0], z: c[1], r: p.where === 'lagoon' ? 14 : 28 };
+        const home = { x: c[0], z: c[1], r: p.where === 'lagoon' ? 14 : 28, safari: p.safari };
         for (let i = 0; i < n; i++) {
           const s = place(models[p.kind], ok, c[0], c[1], home.r * 0.6, 200);
           if (!s) continue;
@@ -253,15 +363,16 @@ export function createAnimals(scene, sunDir, { phone = false } = {}) {
       }
     }
     // the bigger map: herds on the new land, then the fixed herds of the two picture places
-    for (const p of [...FAR, ...FIXED]) {
+    for (const p of [...FAR, ...FIXED, ...OUTER_HERDS]) {
       try { await model(p.kind); if (p.calf) await model(p.calf[0]); } catch (e) { console.warn('animal model failed', p.kind, e); continue; }   // kinds that are only in FIXED (the alligators)
       for (let h = 0; h < (p.at ? 1 : phone ? Math.ceil(p.herds / 2) : p.herds); h++) {
-        const c = p.at || spot((x, z) => farOk(x, z) && offTrack(x, z), 150, 0, 1100, 600);
+        const c = p.at || spot((x, z) => Math.abs(x) < CORE - 50 && Math.abs(z) < CORE - 50 && farOk(x, z), 150, 0, 1100, 600);
         if (!c) continue;
         const n = p.n[0] + Math.floor(R() * (p.n[1] - p.n[0] + 1));
-        const home = { x: c[0], z: c[1], r: p.r || 28, stopAt: p.stopAt };
+        const outer = OUTER_HERDS.includes(p);
+        const home = { x: c[0], z: c[1], r: p.r || 28, safari: p.safari, outer };
+        const ok = p.where === 'pool' ? poolOk : p.where === 'bank' ? bankOk : p.where === 'inlet' ? inletOk : outer ? habitat(c) : plainOk;
         for (let i = 0; i < n; i++) {
-          const ok = p.where === 'pool' ? poolOk : p.where === 'bank' ? bankOk : plainOk;
           const s = p.where ? place(models[p.kind], ok, c[0], c[1], 22, 700) : place(models[p.kind], ok, c[0], c[1], home.r * 0.6, 200);
           if (!s) continue;
           add(p.kind, models[p.kind], s[0], s[1], home, ok);
@@ -278,9 +389,14 @@ export function createAnimals(scene, sunDir, { phone = false } = {}) {
   // A pixel is darkened once only, however many flattened triangles land on it: the first one also marks the pixel
   // (alpha 0), the others then do nothing, and one last screen-wide pass puts the alpha back to 1.
   const SHADOW_NEAR = 75, SHADOW_FAR = 100;   // metres from the camera: full strength up to NEAR, gone at FAR
-  const sunFlat = Math.hypot(sunDir.x, sunDir.z), awayX = -sunDir.x / sunFlat, awayZ = -sunDir.z / sunFlat;
-  const reach = sunFlat / Math.max(0.2, sunDir.y);   // metres of shadow on the ground per metre of height
-  const toSun = vec3(sunDir.x, sunDir.y, sunDir.z);
+  let awayX, awayZ, reach;
+  function refreshLight() {
+    const sunFlat = Math.hypot(sunDir.x, sunDir.z);
+    awayX = -sunDir.x / sunFlat; awayZ = -sunDir.z / sunFlat;
+    reach = sunFlat / Math.max(0.2, sunDir.y);
+  }
+  refreshLight();
+  const toSun = uniform(sunDir);
   const planeN = uniform(new THREE.Vector3(0, 1, 0)).onObjectUpdate(({ object }) => object.userData.n);   // the ground under this bird
   const planeQ = uniform(new THREE.Vector3()).onObjectUpdate(({ object }) => object.userData.q);
   const flatMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false });
@@ -338,6 +454,7 @@ export function createAnimals(scene, sunDir, { phone = false } = {}) {
   // The ground plane for one bird's shadow: it goes through the feet and through the spot where the body's shadow
   // really lands (found by following the sun ray down to the sand or water), so both ends sit on the ground.
   function layShadow(a, d) {
+    if (!a.flat) return false;
     const show = d < SHADOW_FAR;
     for (const sh of a.flat) sh.visible = show;
     if (!show) return false;
@@ -429,6 +546,12 @@ export function createAnimals(scene, sunDir, { phone = false } = {}) {
       const h = heightJ(nx, nz);
       if (!safeFleeSpot(a, nx, nz, h)) { a.yaw = wrap(a.yaw + dt * 3); b.rotation.y = a.yaw; return; }
     }
+    // Drive the corrected gaits by actual displacement, including slowing for a turn.
+    const stride = running ? a.m.runStride : a.kind === 'baboon' ? a.m.stride : 0;
+    if (stride && dt && a.cur) {
+      const moved = Math.hypot(nx - b.position.x, nz - b.position.z);
+      a.cur.timeScale = moved * a.cur.getClip().duration / (dt * stride);
+    }
     b.position.set(nx, heightJ(nx, nz), nz);
     b.rotation.y = a.yaw;
   }
@@ -438,37 +561,47 @@ export function createAnimals(scene, sunDir, { phone = false } = {}) {
   // Past MOVE_R the body is frozen, past SEE_R it is hidden. Shadows stop at SHADOW_R. Phones use shorter distances.
   const LOD_NEAR = phone ? 28 : 45, LOD_MID = phone ? 70 : 110;
   let frameNo = 0;
-  let solo = null, calm = null, calmEye = null;   // Safari close-up: only this herd (its home) is drawn; it stays where it is and turns side-on to the view (calmEye)
+  let calm = null, calmEye = null;
 
   const tmp = new THREE.Vector3(), viewM = new THREE.Matrix4(), frustum = new THREE.Frustum(), planes = frustum.planes;
   const VIEW_PAD = 9, SHADOW_R = 110, KEEP_R = 45, DETAIL_R = 25;   // metres: slack round the screen edge (covers the shadow too), and how far shadows reach
   return {
     get count() { return animals.length; },
-    list: animals,
+    get drawn() { return drawn; },
+    list: animals, refreshLight,
+    loaded,
     get ready() { return ready; },
-    // Owner 2026-12-10 (a far antelope behind the ostrich, crossed out): "only one kind in close-up"
-    setSolo(homes) { solo = homes || null; },   // a Set of herd homes, or null
     // the herd being looked at does not set off on a new walk, so no animal turns its back on the view mid close-up
     // and its standing animals turn side-on to the view (eye), so none is seen from behind
     setCalm(home, eye = null) { calm = home || null; calmEye = calm && eye ? { x: eye.x, z: eye.z } : null; },
-    update(camera, on, dt, cars = null) {
-      frameNo++;
+    update(camera, on, dt, cars = null, safariHerds = null) {
+      frameNo++; drawn = 0; viewCamera = camera;
       camera.updateMatrixWorld();
       frustum.setFromProjectionMatrix(viewM.copy(camera.matrixWorld).invert().premultiply(camera.projectionMatrix), camera.coordinateSystem);
       let flat = false;
       for (const a of animals) {
         const b = a.body;
         const d = tmp.copy(b.position).sub(camera.position).length();
-        b.visible = on && d < SEE_R;
-        if (!b.visible) continue;
+        if (!on || d >= SEE_R || (safariHerds && !safariHerds.has(a.home))) {
+          b.visible = false; a.acc = 0;
+          continue;
+        }
         // Draw only animals in view (their models never cull themselves), and only near ones cast shadows.
         tmp.copy(b.position); tmp.y += 2;
         const inView = planes[0].distanceToPoint(tmp) > -VIEW_PAD && planes[1].distanceToPoint(tmp) > -VIEW_PAD
           && planes[2].distanceToPoint(tmp) > -VIEW_PAD && planes[3].distanceToPoint(tmp) > -VIEW_PAD;
         const close = d < DETAIL_R;
         if (a.close !== close) { a.close = close; for (const o of a.small) o.visible = close; }
-        const shade = false;   // all animals have their own flat shadow, so they stay out of the shadow picture (in it they came out pitch black on the ground)
+        const shade = false;   // The separate animal depth map gives softer shadows.
         if (a.shade !== shade) { a.shade = shade; b.traverse((o) => { if (o.isMesh) o.castShadow = shade; }); }
+        // A Safari action owns its subject's pose and movement until the shot ends.
+        // Keep the normal distance, frustum and shadow tests even during a close-up.
+        if (a.directed) {
+          b.visible = inView || d < KEEP_R;
+          if (b.visible && layShadow(a, d)) flat = true;
+          a.acc = 0;
+          continue;
+        }
         // herd life: stand (idle or graze) for a while, then walk to a nearby spot of the herd's ground
         a.timer -= dt;
         const away = cars ? danger(a, cars, dt) : null;
@@ -487,8 +620,15 @@ export function createAnimals(scene, sunDir, { phone = false } = {}) {
             stepTo(a, a.yaw, runSpeed(a) * pace, 5, dt, true);
           }
         }
-        if (a.state === 'stand' && a.timer <= 0 && a.home !== calm && !(solo && solo.has(a.home))) {   // the herds of a Safari stop wait until the view has left
-          const t = spot((x, z) => a.ok(x, z) && roomy(a.m, x, z, 1.5, a), a.home.x, a.home.z, a.home.r);   // a free place, not one beside another animal
+        if (a.state === 'stand' && a.timer <= 0 && (a.kind === 'baboon' || a.home !== calm)) {
+          const t = spot((x, z) => {
+            if (!a.ok(x, z) || !roomy(a.m, x, z, 1.5, a)) return false;
+            if (a.kind !== 'baboon' || a.home !== calm || !calmEye) return true;
+            // A baboon in close-up can still stroll. Keep those short walks across the camera's view.
+            const dx = x - b.position.x, dz = z - b.position.z;
+            const view = Math.atan2(calmEye.x - b.position.x, calmEye.z - b.position.z);
+            return Math.hypot(dx, dz) >= 2 && Math.cos(Math.atan2(dx, dz) - view) > -0.15;
+          }, a.home.x, a.home.z, a.home.r);
           if (t && a.walk) { a.target = t; a.state = 'walk'; a.timer = 30; play(a, a.walk); }   // gives up after 30 s if another animal is in the way
           else a.timer = 4 + R() * 8;
         }
@@ -520,9 +660,8 @@ export function createAnimals(scene, sunDir, { phone = false } = {}) {
         }
         // herd life above keeps running off screen; only the drawing stops. Close ones stay drawn, because the
         // shadow map is only redrawn now and then and must already hold them when you turn round.
-        const hide = solo && !solo.has(a.home);
-        if (layShadow(a, hide ? 1e9 : d)) flat = true;
-        b.visible = !hide && (inView || d < KEEP_R);
+        b.visible = inView || d < KEEP_R;
+        if (b.visible && layShadow(a, d)) flat = true;
         a.acc += dt;
         const every = d < LOD_NEAR || a.state === 'flee' && d < LOD_MID ? 1 : d < LOD_MID ? 2 : 4;
         if (b.visible && d < MOVE_R) { if ((frameNo + a.id) % every === 0) { a.mixer.update(a.acc); a.acc = 0; } }

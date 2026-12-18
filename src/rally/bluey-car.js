@@ -5,7 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 // files and every number below come from the owner's own project E:\Z Current Projects\Orange Car (its index.html is
 // the test page this follows): the car file is 1 unit long, x = left (driver's side), y = up, z = forward.
 const SCALE = 4;   // a 4 m car
-const RIDE = {
+export const RIDE = {
   scale: 0.102, passengerScale: 0.118,   // the dogs' size next to the car
   seatY: 0.18, seatZ: -0.045, seatX: 0.109,   // where the hips go
   driverForward: 0.02, passengerLift: 0, passengerForward: 0.035,
@@ -17,14 +17,16 @@ const RIDE = {
   smile: 1,
 };
 const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpP = new THREE.Quaternion(), tmpT = new THREE.Quaternion();
-function aim(bone, child, dir) {       // turn a bone so it points along dir
+// Either dog can drive any of the three cars (Bluey Mode). tall = metres per model unit, the same in every car.
+export const DRIVERS = { bluey: { file: 'bluey-driver.glb', tall: 0.408 }, bingo: { file: 'bingo-passenger.glb', tall: 0.472 } };
+export function aim(bone, child, dir) {       // turn a bone so it points along dir
   bone.updateWorldMatrix(true, true);
   const from = child.getWorldPosition(tmpA).sub(bone.getWorldPosition(tmpB)).normalize();
   tmpT.setFromUnitVectors(from, dir.normalize());
   bone.parent.getWorldQuaternion(tmpP).invert();
   bone.quaternion.copy(tmpP.multiply(tmpT).multiply(bone.getWorldQuaternion(tmpQ)));
 }
-function makeRider(gltf, drives) {
+export function makeRider(gltf, drives, ride = RIDE) {
   const model = gltf.scene, r = { holder: new THREE.Group(), model, drives, mixer: null, blink: null, nextBlink: 1.5 + Math.random() * 2, rest: new Map(), arms: [] };
   model.traverse((o) => {
     if (o.isBone) r.rest.set(o, o.quaternion.clone());
@@ -51,8 +53,8 @@ function makeRider(gltf, drives) {
     }
   }
   bone('Tail').scale.setScalar(0.001);   // sitting on it: tucked away so it does not poke through the seat
-  const hips = bone('Hips').getWorldPosition(new THREE.Vector3()), size = drives ? RIDE.scale : RIDE.passengerScale;
-  r.holder.position.set(RIDE.seatX * (drives ? 1 : -1), RIDE.seatY + (drives ? 0 : RIDE.passengerLift), RIDE.seatZ + (drives ? RIDE.driverForward : RIDE.passengerForward)).sub(hips.multiplyScalar(size));
+  const hips = bone('Hips').getWorldPosition(new THREE.Vector3()), size = drives ? ride.scale : ride.passengerScale;
+  r.holder.position.set(ride.seatX * (drives ? 1 : -1), ride.seatY + (drives ? 0 : ride.passengerLift), ride.seatZ + (drives ? ride.driverForward : ride.passengerForward)).sub(hips.multiplyScalar(size));
   r.holder.scale.setScalar(size);
   return r;
 }
@@ -75,9 +77,10 @@ function holdWheel(r, steeringWheel) {   // every frame: the driver's hands foll
 // A car template in the shape car.js makeCar() expects ({ body, wheels }), plus dress(car): it seats the two dogs in
 // that car and gives it a tick(car, dt) for the steering wheel, the hands and the blinking. There is one Bluey and
 // one Bingo, so only one such car exists at a time (only the player drives it).
-export async function loadBlueyCar(dir) {
+// who = 'bluey' or 'bingo': that one drives alone (Bluey Mode, where the other is in the other car).
+export async function loadBlueyCar(dir, who = '') {
   const loader = new GLTFLoader();
-  const [carFile, blueyFile, bingoFile] = await Promise.all(['orange-car-drivable.glb', 'bluey-driver.glb', 'bingo-passenger.glb'].map((f) => loader.loadAsync(dir + f)));
+  const [carFile, blueyFile, bingoFile] = await Promise.all(['orange-car-drivable.glb', ...(who ? [DRIVERS[who].file] : ['bluey-driver.glb', 'bingo-passenger.glb'])].map((f) => loader.loadAsync(dir + f)));
   const root = carFile.scene; root.updateMatrixWorld(true);
   root.traverse((o) => { if (o.isMesh) { o.material.roughness = 0.55; if (o.material.map) o.material.map.anisotropy = 8; } });
   const P = new THREE.Vector3(), Q = new THREE.Quaternion(), S = new THREE.Vector3();
@@ -97,7 +100,7 @@ export async function loadBlueyCar(dir) {
   const body = new THREE.Group(), inner = new THREE.Group();
   body.name = 'body'; inner.name = 'bluey-inner'; inner.scale.setScalar(SCALE); inner.position.y = -ground;
   body.add(inner); lift(bodyPart, inner); lift(steer, inner);
-  const riders = [makeRider(blueyFile, true), makeRider(bingoFile, false)];
+  const riders = who ? [makeRider(blueyFile, true, { ...RIDE, scale: DRIVERS[who].tall / SCALE, ...(who === 'bingo' ? { driverForward: 0.03 } : {}) })] : [makeRider(blueyFile, true), makeRider(bingoFile, false)];
   const yAxis = new THREE.Vector3(0, 1, 0), turn = new THREE.Quaternion();
   return {
     body, wheels,

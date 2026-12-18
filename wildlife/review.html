@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wildlife field notes · Savanna Rally</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--line:#484042;--paper:#fff3de;--warm:#ffb979}
+body{margin:0;background:#181619;color:var(--paper);font:16px/1.48 system-ui,sans-serif}
+main{width:min(1440px,94vw);margin:auto;padding:26px 0 56px}
+header,nav,#pager,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{border-bottom:1px solid var(--line);padding-bottom:15px;flex-wrap:wrap}
+small,label{font:700 12px system-ui,sans-serif;color:var(--warm);text-transform:uppercase;letter-spacing:.14em}
+h1,h2,p,figure{margin:0}
+h1,h2{font:normal clamp(28px,3vw,46px)/1.14 Georgia,serif}
+h2{font-size:clamp(32px,3.4vw,52px)}
+a,button{font:inherit;cursor:pointer;color:inherit;border:0;text-decoration:none;background:none;padding:0}
+nav a{color:var(--warm);font-size:14px;text-decoration:underline;text-underline-offset:5px}
+nav .play,#actions a{display:inline-block;color:#28190f;background:var(--warm);font-weight:650;border-radius:6px;padding:11px 16px;text-decoration:none}
+a:hover,button:hover{filter:brightness(1.18)}
+a:focus-visible,button:focus-visible{outline:2px solid var(--warm);outline-offset:3px}
+#species{display:grid;grid-template-columns:repeat(12,1fr);gap:7px;margin:18px 0}
+#species button{min-width:0;color:#d2c7bb;border-radius:5px;padding:2px;font-size:clamp(12px,1.05vw,15px)}
+#species img{width:100%;aspect-ratio:1.72;display:block;object-fit:cover;border-radius:4px;opacity:.8;margin-bottom:3px}
+#species button[aria-pressed=true]{color:var(--warm);font-weight:700}
+#species button[aria-pressed=true] img{opacity:1;outline:2px solid var(--warm)}
+.row{margin:8px 0 14px}#pager{font-size:14px;gap:10px;color:#d5cabf}
+#pager button,dialog button{width:44px;height:44px;border:1px solid #655758;border-radius:50%;font-size:21px}
+#compare,.details{display:grid;gap:16px;grid-template-columns:1fr 1fr}
+figure a{position:relative;display:block}
+figure img{display:block;width:100%;border-radius:6px}
+figcaption{position:absolute;left:10px;top:10px;padding:6px 10px;line-height:1.24;background:#1d1516df;font-size:13px;border-radius:4px}
+#views{display:flex;gap:4px;margin-bottom:12px;flex-wrap:wrap}#views[hidden]{display:none}
+#views button{border:1px solid var(--line);padding:10px 14px;border-radius:5px;font-size:14px;min-height:42px}
+#views button[aria-pressed=true]{border-color:#bb8756;color:var(--warm);background:#352824}
+.details{margin-top:18px;gap:24px}
+.details p,footer p{margin-top:6px;max-width:72ch;text-wrap:pretty}
+#actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;font-size:14px}
+footer{border-top:1px solid var(--line);padding-top:18px;margin-top:20px;display:grid;grid-template-columns:1fr 1fr;gap:18px;color:#d5cabb;font-size:14px}
+dialog{padding:0;margin:auto;max-width:98vw;border:0;background:none}
+dialog::backdrop{background:#100e10ed}dialog img{width:min(96vw,1344px);display:block;max-height:90dvh;object-fit:contain}
+dialog button{position:absolute;right:12px;top:12px;background:#221d1d}
+@media(max-width:970px){#species{grid-template-columns:repeat(6,1fr)}#species img{display:none}#species button{padding:8px 2px;background:#312a2e;font-size:14px;min-height:40px}#species button[aria-pressed=true]{background:#553823}}
+@media(max-width:675px){main{padding-top:14px;width:92vw}header{gap:10px}nav{width:100%;gap:8px}#species{grid-template-columns:repeat(4,1fr);gap:4px;margin:12px 0}#species button{font-size:13px}#compare,.details,footer{grid-template-columns:1fr;gap:13px}#compare{gap:7px}.row{margin:0 0 9px}#pager{gap:6px}#pager button{width:40px;height:40px}h2{font-size:30px}nav .play{padding:11px 12px}figcaption{font-size:12px;padding:5px 7px;top:6px;left:6px}}
+</style>
+<main>
+<header><div><small>Savanna Rally</small><h1>Wildlife field notes</h1></div>
+<nav><a href="./">Dusk gallery</a><a href="/?safari&look=day">Safari</a><a class="play" href="motion.html">▶ Motion tests</a></nav></header>
+<div id="species" role="group" aria-label="Animals"></div>
+<section aria-live="polite">
+<div class="row"><h2></h2><div id="pager"><button id="prev" aria-label="Previous species">←</button><span id="index"></span><button id="next" aria-label="Next species">→</button></div></div>
+<div id="views" hidden role="group" aria-label="Photo comparison"><button id="normal">Safari photos</button><button id="match">Compare both models</button></div>
+<div id="compare">
+<figure><a id="close"><img alt=""><figcaption>Dusk · Original gallery</figcaption></a></figure>
+<figure><a id="stop"><img alt=""><figcaption>Midday · Guided Safari</figcaption></a></figure>
+</div>
+<div class="details"><div><small>What stands out</small><p id="issue"></p></div>
+<div><small>What I’d try first</small><p id="fix"></p><div id="actions"></div></div></div>
+</section>
+<footer><div><small>12 species · 15 original models</small><p>Tap either picture to enlarge it. Choose Orbit the original to drag around the model and zoom in. The two Safari photos differ in pose, light and framing. The model comparisons use the same camera and location for each pair. Dimensions are the game’s bounding boxes.</p></div>
+<div><small>For phones</small><p>Keep the current grass and shadow settings. Give the animal in focus the extra motion and small contact shadows. Ground checks sampled 12 poses each for idle and walk per model, relative to a flat floor. The four Blender tests run separately from the ride. Physical phone performance still needs a check.</p></div></footer>
+</main>
+<dialog><img alt=""><button aria-label="Close image">×</button></dialog>
+<script>
+const notes=[
+['Lion','The mane makes a strong outline, but the eyes, nose and muzzle all fade into gold. In the daytime stop the male looks down and hides most of his face. On a level floor the taller lion’s right hind leg dips about 24 cm below the surface during its walk.','Keep the soft mane. Restore dark nose and eyelid details at close range and give the muzzle a pale edge. Start the sighting head up and use the existing yawn. Fix the rear paw path in Blender and check both lions at shoulder height before resizing.'],
+['Baboon','The round face, short muzzle and long, flat hands come from a macaque model. The straight walk stays within 2 mm of a level floor at the lowest point. Its feet can skate during a turn because the body slows while the walk keeps playing at full speed. The dark patches hide the eyes.','Match each step to distance travelled and let the head lead a turn. The tests show a softer wrist swing, a moving tail and a separate climb on the existing baobab. A longer muzzle would need a later shape edit.',[['Stroll','Watch the walk'],['Climb','Watch the climb']]],
+['Alligator','In the short model, the open mouth reads from a distance. The green tint makes the back, eyes and jaw merge in shade. The squat animal at the stop is only about 3.4 m long. The other version is lower and about 4.8 m long. The longer one’s front toes dip about 19 cm below a level surface during idle.','Fix the resting pose, then try the longer animal in the foreground. Paint the upper ridges grey olive, lighten the underside and pick out the eye. Add a narrow belly shadow and a quiet jaw movement before considering a new model.'],
+['Hippo','The bank model has convincing mass and good neck folds. At dusk the detailed skin reads differently from the painted grass. The feet and belly barely darken the bank. The bank model’s front foot dips about 8 cm on a level floor during the walk. The calf has adult proportions.','Keep the bank model. Simplify fine mottling, accent the lips and ear edges, and put short contact shadows under corrected foot plants. Give the wading model a darker wet band and a small ripple when it steps.'],
+['Flamingo','The neck and beak read well against the sunset. The original has a one-leg pose, idle and walk, but no spread. Opening the four existing wing joints alone exposes very short folded feathers.','Let one bird stretch and unfold while its neighbours keep wading. The test uses the existing wing joints, with additional flight feathers and a matching shadow on the water.',[['Spread','Watch the wings']]],
+['Leopard','The spots and tail are easy to recognise, but the low head blends into the grass. The toes dip nearly 9 cm below a level surface in the original walk. There is no run clip. The game speeds up the walk when the animal flees.','Keep the coat. Give the muzzle a little more contrast and follow the paws with small shadows. For a run, use a short burst with a hind-leg push, gathered paws and a balancing tail.',[['Gallop','Watch the run']]],
+['Elephant','The ears, tusks and trunk make a strong silhouette even with the legs hidden. The eye and cheek flatten into a dark patch at dusk. In daylight the adults overlap.','Keep the light mesh. Put a warmer plane on the near ear, restore the eye crease and stagger the existing trunk and idle clips. Pick a view with sky or grass behind the trunk.'],
+['Giraffe','The neck and patch pattern read well at a distance. In the group view a calf disappears behind an adult. The original has two 4096 × 4096 images and the largest file at about 15.5 MB.','Keep the slow upright poses. Frame one adult and calf with space between them. Compare smaller texture copies on a phone before changing the originals. Check the patch edges at a distance.'],
+['Zebra','The stripes stay clear in both light settings. At close range the legs are quite angular, and the hooves can look detached from the broad shadow. At one point in the walk all four hooves clear a level surface by 5 cm.','Keep this lightweight model and the distant stripe treatment. Correct the planted hooves in the walk and use its existing head nod occasionally. Check the feet on bare soil.'],
+['Gazelle','The dark horns work beautifully. Large bright patches on the flank compete with the white belly and the thin legs disappear against grass. The current game has no individual hoof markers for it.','Soften the biggest coat colour jumps. Keep the eye stripe and white belly crisp. Use the hoof joints for contact and show the animal on the open edge of a patch.'],
+['Rhino','The shoulders and horns give the animal weight, but the side looks uniformly dusty. The feet meet the ground with very little darkening, and the calf is cropped in the stop shown here.','Keep the silhouette. Separate the horn, skin and folds with subtle colour changes. Use the existing four foot markers for contact and frame the calf beside the adult.'],
+['Ostrich','The white plumes stand out, but the head and neck become nearly black at dusk. The thin legs and toes can disappear in the grass. The model has a walk and idle, without foot markers in the game.','Keep the soft feather edges. Use a lighter neck and a warm bill edge, add contact at the toes and stagger the two birds’ head movements. Keep the grass tall outside the sightline.']
+];
+const $=s=>document.querySelector(s), modal=$('dialog');
+const variants={
+ lion:[['lion_cotw','Layered mane · 1.62 m tall'],['lion_walk','Solid mane · 2.19 m tall']],
+ alligator:[['alligator_a','Long body · 4.80 m'],['alligator_b','Short body · 3.40 m']],
+ hippo:[['hippo_a','Bank model · 4.98 m long'],['hippo_b','Pool model · 4.14 m long']]
+};
+let active=0;
+function showPair(models){
+ const name=notes[active][0],key=name.toLowerCase();
+ $('#views').hidden=!variants[key];
+ $('#normal').setAttribute('aria-pressed',!models);$('#match').setAttribute('aria-pressed',models);
+ const items=models?variants[key].map(([file,label])=>['./midday/'+file+'.jpg',label]):
+ [['./'+key+'.jpg','Dusk · Original gallery'],['./midday/'+key+'.jpg','Midday · Guided Safari']];
+ items.forEach(([src,desc],i)=>{
+  const a=$(i?'#stop':'#close'),img=a.querySelector('img');img.src=a.href=src;img.alt=name+' · '+desc;
+  a.querySelector('figcaption').textContent=desc;
+  a.onclick=e=>{e.preventDefault();$('dialog img').src=img.src;$('dialog img').alt=img.alt;modal.showModal()};
+ });
+}
+$('#normal').onclick=()=>showPair(false);
+$('#match').onclick=()=>showPair(true);
+notes.forEach(([name],i)=>{
+ const el=document.createElement('button');el.dataset.key=name.toLowerCase();
+ const img=document.createElement('img');img.alt='';img.src='./'+el.dataset.key+'.jpg';
+ el.append(img,name);el.onclick=()=>select(i);$('#species').append(el);
+});
+function select(i){
+ active=(i+notes.length)%notes.length;
+ const [name,issue,fix,links=[]]=notes[active],key=name.toLowerCase();
+ history.replaceState(null,'','#'+key);
+ [...$('#species').children].forEach((btn,j)=>btn.setAttribute('aria-pressed',active===j));
+ $('h2').textContent=name;$('#index').textContent=(active+1)+' / '+notes.length;
+ $('#issue').textContent=issue;$('#fix').textContent=fix;$('#actions').replaceChildren();
+ for(const [k,label] of [[name,'Orbit the original'],...links]){const a=document.createElement('a');a.href='./motion.html?action='+k;a.textContent='▶ '+label;$('#actions').append(a)}
+ showPair(false);
+}
+modal.onclick=()=>modal.close();
+$('#prev').onclick=()=>select(active-1);$('#next').onclick=()=>select(active+1);
+document.onkeydown=e=>{if(!modal.open&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();select(active+(e.key==='ArrowLeft'?-1:1))}};
+select(Math.max(0,notes.findIndex(n=>n[0].toLowerCase()===location.hash.slice(1))));
+</script></html>

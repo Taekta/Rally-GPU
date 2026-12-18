@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#171b20">
+<title>Kids UI fixture (simulated) — Bluey &amp; Safari</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,500;0,600;1,700;1,800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./fixture.css">
+</head>
+<body>
+<div class="fixture-banner" role="note" aria-label="Simulated UI fixture, not the game">
+  <span><b>UI fixture</b> · simulated engine, not connected to the game</span>
+  <span class="fixture-links">
+    <a href="?">3 cars</a>
+    <a href="?vehicles=5">5 cars</a>
+    <a href="?loading=progress">Measured progress</a>
+    <a href="?scenario=error">Start error</a>
+  </span>
+</div>
+<div id="fixtureStage" class="fixture-stage" data-mode="idle">
+  <div id="fixtureBackdrop" class="fixture-backdrop" data-mode="idle" aria-hidden="true">
+    <strong>Simulated stage</strong>
+    <small data-fixture-label>Simulated stage (no game loaded)</small>
+  </div>
+</div>
+<script type="module" src="./fixture.js"></script>
+</body>
+</html>

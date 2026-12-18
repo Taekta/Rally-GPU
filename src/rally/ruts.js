@@ -1,12 +1,12 @@
-// Tyre tracks: a 2048 x 2048 picture of the ground under a 192 m square that follows the car (about 9 cm a pixel).
-// The picture wraps round (world x / 192, z / 192, fractional part), so the square moves without copying: strips that come
+// Tyre tracks: a 2048 x 2048 picture of the ground under a 128 m square that follows the car (6.25 cm a pixel).
+// The picture wraps round (world x / 128, z / 128, fractional part), so the square moves without copying: strips that come
 // into view on the far side are wiped as it moves. Each wheel stamps a short quad per step: red = the groove the tyre
 // presses in, green = the loose stuff pushed up beside it. Max blending, so marks never darken past one pass.
 // The ground shader (ground.js) reads it for darker packed lines and real-looking grooves (lighting from the slope).
 import * as THREE from 'three/webgpu';
 import { Fn, If, texture, uv, vec2, vec4, float, smoothstep, abs, uniform, max } from 'three/tsl';
 
-export const RUT_WIN = 192;
+export const RUT_WIN = 128; // 6.25 cm per nearby texel. The map still holds the full trail.
 const RES = 2048, SNAP = 8, MAX = 768;
 
 export const rutRT = new THREE.RenderTarget(RES, RES, { depthBuffer: false, generateMipmaps: false });

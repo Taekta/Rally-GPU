@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wildlife at dusk · Savanna Rally</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#181419;color:#fff4e4;font:16px system-ui,sans-serif}
+main{max-width:1600px;margin:auto;padding:clamp(12px,3vw,46px)}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
+header{margin:0 0 1.3rem}small{font-weight:700;letter-spacing:.15em;color:#ffb770;font-size:.72rem}
+h1{font:normal clamp(26px,4vw,48px)/1.04 Georgia,serif;margin:.28rem 0 0}
+a{color:#ffcb94;font-weight:500;text-underline-offset:5px;font-size:.92rem}
+section{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+button{font:inherit;color:inherit;border:0;padding:0;cursor:pointer;background:none}
+section button{position:relative;overflow:hidden;border-radius:6px}
+img{display:block;width:100%}
+section span{position:absolute;inset:auto 0 0;padding:28px 12px 10px;text-align:left;background:linear-gradient(transparent,#0a080bc7);font-weight:600}
+button:focus-visible,a:focus-visible{outline:3px solid #ffcb94;outline-offset:3px}
+section button:hover img{filter:brightness(1.1)}
+dialog{padding:0;border:none;border-radius:7px;background:#211a22;color:inherit;width:min(96vw,960px);max-height:96dvh}
+dialog::backdrop{background:#0c0910eb}dialog img{max-height:calc(96dvh - 56px);object-fit:contain}
+footer{padding:4px 8px}footer button{min-width:44px;height:44px;font-size:24px;border-radius:50%}
+footer button:hover{background:#473447}strong{margin-left:8px;flex:1}
+@media(max-width:990px){section{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:660px){section{grid-template-columns:repeat(2,1fr);gap:8px}section span{font-size:14px;padding:20px 7px 6px}a{font-size:13px}}
+</style>
+</head>
+<body>
+<main>
+<header><div><small>SAVANNA RALLY</small><h1>Wildlife at dusk</h1></div><a href="/?look=dusk&amp;safari">Start Safari →</a></header>
+<section aria-label="In-game photos">
+<button><img src="./elephant.jpg" alt=""><span>Elephant</span></button>
+<button><img src="./leopard.jpg" alt=""><span>Leopard</span></button>
+<button><img src="./zebra.jpg" alt=""><span>Zebra</span></button>
+<button><img src="./lion.jpg" alt=""><span>Lion</span></button>
+<button><img src="./flamingo.jpg" alt=""><span>Flamingo</span></button>
+<button><img src="./rhino.jpg" alt=""><span>Rhino</span></button>
+<button><img src="./gazelle.jpg" alt=""><span>Gazelle</span></button>
+<button><img src="./hippo.jpg" alt=""><span>Hippo</span></button>
+<button><img src="./baboon.jpg" alt=""><span>Baboon</span></button>
+<button><img src="./alligator.jpg" alt=""><span>Alligator</span></button>
+<button><img src="./giraffe.jpg" alt=""><span>Giraffe</span></button>
+<button><img src="./ostrich.jpg" alt=""><span>Ostrich</span></button>
+</section>
+</main>
+<dialog aria-labelledby="species">
+<img id="photo" alt="">
+<footer><strong id="species"></strong><button aria-label="Previous" id="prev">←</button><button aria-label="Next" id="next">→</button><button aria-label="Close" id="closePhoto">×</button></footer>
+</dialog>
+<script>
+const items = [...document.querySelectorAll('section button')];
+const viewer = document.querySelector('dialog');
+let index = 0;
+function view(i) {
+  index = (i + items.length) % items.length;
+  document.querySelector('#photo').src = items[index].querySelector('img').src;
+  document.querySelector('#species').textContent = items[index].textContent;
+  if (!viewer.open) viewer.showModal();
+}
+items.forEach((item, i) => item.onclick = () => view(i));
+document.querySelector('#next').onclick = () => view(index + 1);
+document.querySelector('#prev').onclick = () => view(index - 1);
+document.querySelector('#closePhoto').onclick = () => viewer.close();
+viewer.onkeydown = e => {
+  if (e.key === 'ArrowRight') view(index + 1);
+  if (e.key === 'ArrowLeft') view(index - 1);
+};
+viewer.onclick = e => { if (e.target === viewer) viewer.close(); };
+</script>
+</body>
+</html>

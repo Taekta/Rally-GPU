@@ -31,14 +31,14 @@ const HIGH_MUL = { v8: 0.7, diesel: 0.6, rally: 0.9, monster: 0.62, hoon: 0.8 };
 const LOOPS = { skid: '19_sand_gravel_skid_loop', roll: '20_tyres_rolling_sand_loop', wind: '21_desert_wind_loop' };
 
 export function createAudio() {
-  let ctx = null, master, engineBus, noiseBuf, muted = false;
+  let ctx = null, master, motor, engineBus, noiseBuf, muted = false;
   let eng = null, skid = null, wind = null;
   // Engine simulation state
   let gear = 0, rpm = 0.2, lastT = 0;
   // Recordings
   const bufs = new Map();            // file name -> AudioBuffer (null if it failed to load)
   const loading = new Map();         // file name -> promise
-  let carId = 'truck', layer = null, layerTok = 0, prevTh = 0, wsT = 0;
+  let carId = 'truck', quiet4x4 = false, layer = null, layerTok = 0, prevTh = 0, wsT = 0;
   let sk = null, ro = null, wi = null; // looped recordings: { g, src, ready }
   const smashT = {};                 // smash recording -> earliest time it may play again
 
@@ -72,8 +72,8 @@ export function createAudio() {
     s.start(t, Math.random() * 1.5, dur + 0.05);
   }
   // Pitch-dropping oscillator thump
-  function thump(f0, f1, vol, dur, type = 'sine') {
-    const t = ctx.currentTime;
+  function thump(f0, f1, vol, dur, type = 'sine', after = 0) {
+    const t = ctx.currentTime + after;
     const o = ctx.createOscillator(); o.type = type;
     o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
     const g = ctx.createGain();
@@ -105,9 +105,50 @@ export function createAudio() {
     loadFirst(name).then((b) => { if (!b || !ctx) return; const s = ctx.createBufferSource(); s.buffer = b; s.loop = true; s.connect(o.g); s.start(0, Math.random() * b.duration * 0.5); o.src = s; o.ready = true; });
     return o;
   }
+  // Overlap the end and start so the single Safari engine loop has no repeated cut.
+  function smoothJoin(buffer) {
+    const overlap = Math.min(Math.round(buffer.sampleRate * 0.14), Math.floor(buffer.length / 8));
+    if (overlap < 2) return buffer;
+    const loop = ctx.createBuffer(buffer.numberOfChannels, buffer.length - overlap, buffer.sampleRate);
+    for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
+      const source = buffer.getChannelData(ch), out = loop.getChannelData(ch);
+      out.set(source.subarray(overlap));
+      const tail = out.length - overlap;
+      for (let i = 0; i < overlap; i++) {
+        const blend = 0.5 - 0.5 * Math.cos(Math.PI * i / (overlap - 1));
+        out[tail + i] = out[tail + i] * (1 - blend) + source[i] * blend;
+      }
+    }
+    return loop;
+  }
+  function buildQuiet4x4(token) {
+    loadFirst(FAM.v8.idle).then((buffer) => {
+      if (!buffer || !ctx || token !== layerTok) return;
+      const source = ctx.createBufferSource();
+      source.buffer = smoothJoin(buffer);
+      source.loop = true;
+      source.playbackRate.value = 0.86;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass'; filter.frequency.value = 480; filter.Q.value = 0.5;
+      const bus = ctx.createGain();
+      bus.gain.value = 0;
+      source.connect(filter); filter.connect(bus); bus.connect(motor);
+      source.start();
+      layer = { bus, srcs: [source], fam: FAM.v8 };
+      set(engineBus.gain, 0, 0.1);
+    });
+  }
   function buildEngine() {
     const tok = ++layerTok, f = FAM[FAM_OF[carId] || 'small'];
-    if (layer) { const old = layer; layer = null; try { old.bus.gain.setTargetAtTime(0, ctx.currentTime, 0.05); setTimeout(() => old.srcs.forEach((s) => { try { s.stop(); } catch (e) { /* ignore */ } }), 400); } catch (e) { /* ignore */ } }
+    if (layer) {
+      const old = layer; layer = null;
+      set(old.bus.gain, 0, 0.05);
+      setTimeout(() => {
+        for (const source of old.srcs) source.stop();
+        old.bus.disconnect();
+      }, 400);
+    }
+    if (quiet4x4) { buildQuiet4x4(tok); return; }
     if (f.shift) loadShot(f.shift);
     if (f.pop) loadShot(f.pop);
     if (f.land) loadShot(f.land);
@@ -120,7 +161,7 @@ export function createAudio() {
       if (tok !== layerTok || !ctx || !bs[0] || !bs[1]) return;
       const noHigh = !bs[2]; // nothing left at all: the mid loop just keeps rising in pitch instead
       if (noHigh) bs[2] = bs[1];
-      const bus = ctx.createGain(); bus.gain.value = 0; bus.connect(master);
+      const bus = ctx.createGain(); bus.gain.value = 0; bus.connect(motor);
       const mk = (b) => { const s = ctx.createBufferSource(); s.buffer = b; s.loop = true; const g = ctx.createGain(); g.gain.value = 0; s.connect(g); g.connect(bus); s.start(0, Math.random() * b.duration * 0.5); return { s, g }; };
       const L = bs.map(mk);
       layer = { bus, srcs: L.map((x) => x.s), gains: L.map((x) => x.g), rates: L.map((x) => x.s.playbackRate), fam: f, noHigh, hiMul };
@@ -128,8 +169,79 @@ export function createAudio() {
     });
   }
 
+  let lastImpact = -1, lastTake = -1;
+  // Match the fronts of the existing recordings. Take 3 has a quieter
+  // lead-in, and take 4 is much hotter than the others.
+  const trims = [0, 0, 0.053, 0], gains = [0.77, 1, 0.64, 0.48];
+  function land(force, surface, angle, heavy, axleDelay) {
+    const t = ctx.currentTime;
+    if (muted || t - lastImpact < 0.22) return;
+    lastImpact = t;
+    const i = clamp01((force - 3) / 14);
+    const soft = ['grass', 'sand', 'mud', 'packed'].includes(surface);
+    const wet = surface === 'water' || surface === 'wet';
+    const pitch = (heavy ? 0.82 : 1) * (0.96 + Math.random() * 0.08);
+    const split = 0.021 + (axleDelay ?? Math.min(0.067, Math.abs(angle) * 0.45));
+    // A moment of space in the engine/road mix, independent of master mute.
+    motor.gain.cancelScheduledValues(t);
+    motor.gain.setTargetAtTime(10 ** ((-4 - 4 * i) / 20), t, 0.005);
+    motor.gain.setTargetAtTime(1, t + 0.093, 0.095);
+    // Let the initial hit clear the engine, with a little extra weight on
+    // the two axle impacts so they still read on small speakers.
+    const thud = 0.34 + 0.96 * Math.sqrt(i);
+    let take = Math.floor(Math.random() * 3);
+    if (take >= lastTake && lastTake >= 0) take++;
+    lastTake = take;
+    const special = layer?.fam?.land && i > 0.7 && pick(layer.fam.land);
+    const recording = special || bufs.get(SHOTS.landing[0] + '_take' + (take + 1));
+    if (recording) {
+      const src = ctx.createBufferSource(), gain = ctx.createGain();
+      src.buffer = recording;
+      src.playbackRate.value = pitch * (1.08 - i * 0.15);
+      gain.gain.value = thud * (special ? 0.46 : gains[take]) * (wet ? 0.42 : soft ? 0.76 : 1);
+      gain.gain.setValueAtTime(gain.gain.value, t + 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.38 + i * 0.23);
+      src.connect(gain); gain.connect(master);
+      src.start(t, special ? 0.024 : trims[take]); src.stop(t + 0.67);
+    }
+    // Tyre slap, body weight and the second axle loading its bump stops.
+    thump(149 * pitch, 42 * pitch, 0.51 * thud, 0.22 + 0.15 * i);
+    const slap = soft ? 460 : wet ? 860 : 690;
+    burst('bandpass', slap * pitch, 0.68, 0.52 * thud, 0.09);
+    // A short cabin knock cuts through a loud engine on small speakers.
+    thump(355 * pitch, 176 * pitch, (soft ? 0.12 : 0.16) * thud, 0.10, 'triangle', 0.009);
+    burst('lowpass', 345 * pitch, 0.7, thud, 0.19, split);
+    thump(232 * pitch, 77 * pitch, 0.26 * thud, 0.17, 'triangle', split);
+    if (i > 0.36) burst('bandpass', 790 * pitch, 2, 0.25 * i, 0.12, split + 0.081);
+    // The high tail carries on phone speakers. Gravel ticks are deliberately
+    // irregular, soft ground rustles, and a water landing throws up spray.
+    if (wet) {
+      burst('bandpass', 1250, 0.45, 0.76 * thud, 0.49, 0.015);
+      burst('highpass', 1700, 0.55, 0.17 * thud, 0.46, 0.08);
+    } else {
+      burst('bandpass', soft ? 720 : 1710, 0.58, 0.26 * thud, 0.36, 0.025);
+      if (!soft) for (let k = 0; k < 3 + Math.floor(i * 5); k++) {
+        const delay = 0.04 + k * 0.036 + Math.random() * 0.032;
+        burst('bandpass', 1340 + Math.random() * 3460, 2, 0.21 * thud * (1 - delay * 2), 0.034 + Math.random() * 0.045, delay);
+      }
+    }
+  }
+
   const api = {
-    setCar(id) { id = id || 'truck'; const changed = id !== carId; carId = id; if (ctx && changed) buildEngine(); },
+    land: safe(land),
+    boost: safe(() => {
+      if (muted) return;
+      thump(73, 188, 0.16, 0.33);
+      burst('bandpass', 485, 0.72, 0.45, 0.55);
+      burst('bandpass', 1920, 0.79, 0.23, 0.46, 0.083);
+    }),
+    setCar(id, safari = false) {
+      id = id || 'truck';
+      const quiet = safari && (id === 'bluey' || id === 'purple_coupe' || id === 'black_pink_suv');
+      if (id === carId && quiet === quiet4x4) return;
+      carId = id; quiet4x4 = quiet;
+      if (ctx) buildEngine();
+    },
     start() {
       try {
         if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
@@ -137,6 +249,7 @@ export function createAudio() {
         if (!AC) return;
         ctx = new AC();
         master = ctx.createGain(); master.gain.value = muted ? 0 : 0.5; master.connect(ctx.destination);
+        motor = ctx.createGain(); motor.connect(master);
 
         // Shared 2s white noise buffer
         noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
@@ -144,7 +257,7 @@ export function createAudio() {
         for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 
         // Engine: 3 detuned saws/square + sub -> shaper -> lowpass -> bus
-        engineBus = ctx.createGain(); engineBus.gain.value = 0.25; engineBus.connect(master);
+        engineBus = ctx.createGain(); engineBus.gain.value = 0.25; engineBus.connect(motor);
         const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 300; lp.Q.value = 2;
         const shaper = ctx.createWaveShaper(); shaper.curve = curve(2.2);
         const vol = ctx.createGain(); vol.gain.value = 0.5;
@@ -165,7 +278,7 @@ export function createAudio() {
         wind = loopNoise('highpass', 1500, 0.5, master);
 
         // Recordings load in the background; the synth above plays until they are ready.
-        sk = loopLayer(LOOPS.skid, master); ro = loopLayer(LOOPS.roll, master); wi = loopLayer(LOOPS.wind, master);
+        sk = loopLayer(LOOPS.skid, master); ro = loopLayer(LOOPS.roll, motor); wi = loopLayer(LOOPS.wind, master);
         Object.values(SHOTS).forEach(loadShot);
         load(COUNT);
         buildEngine();
@@ -173,8 +286,29 @@ export function createAudio() {
       if (ctx && ctx.state === 'suspended') try { ctx.resume(); } catch (e) { /* ignore */ }
     },
 
-    setEngine: safe((speed01, throttle01, airborne, running = true) => {
+    setEngine: safe((speed01, throttle01, airborne, running = true, scale = 1) => {
       if (!eng) return;
+      if (quiet4x4) {
+        // Follow road speed rather than the auto driver's small throttle corrections.
+        const speed = running ? clamp01(speed01 * 2.6) : 0;
+        const level = running ? 0.11 + speed * 0.24 : 0;
+        if (layer) {
+          set(layer.bus.gain, level, 0.27);
+          set(layer.srcs[0].playbackRate, 0.86 + speed * 0.24, 0.30);
+        }
+        set(engineBus.gain, layer ? 0 : level * 0.15, 0.20);
+        const hz = 34 + speed * 18;
+        for (const osc of eng.oscs) set(osc.frequency, hz, 0.24);
+        set(eng.sub.frequency, hz * 0.5, 0.24);
+        set(eng.lp.frequency, 135 + speed * 72, 0.24);
+        set(eng.vol.gain, 0.41, 0.20);
+        if (ro?.ready) {
+          set(ro.g.gain, airborne ? 0 : speed * 0.17, 0.16);
+          set(ro.src.playbackRate, 0.83 + speed * 0.20, 0.20);
+        }
+        prevTh = gear = 0; rpm = 0.2; lastT = ctx.currentTime;
+        return;
+      }
       if (layer) set(layer.bus.gain, running ? .9 : 0);
       if (!running) {
         set(engineBus.gain, 0);
@@ -202,15 +336,16 @@ export function createAudio() {
         if (rpm < 0.62) { const t = clamp01((rpm - 0.25) / 0.37) * Math.PI / 2; wI = Math.cos(t); wM = Math.sin(t); }
         else if (layer.noHigh) wM = 1;
         else { const t = clamp01((rpm - 0.62) / 0.28) * Math.PI / 2; wM = Math.cos(t); wH = Math.sin(t); }
+        const slow = 0.52 + scale * 0.48;
         const lv = 0.75 + th * 0.25, rate = (c) => Math.max(0.7, Math.min(1.4, 1 + (rpm - c) * 0.8));
         set(layer.gains[0].gain, wI * lv, 0.05); set(layer.gains[1].gain, wM * lv, 0.05); set(layer.gains[2].gain, wH * lv, 0.05);
-        set(layer.rates[0], rate(0.25), 0.06); set(layer.rates[1], Math.max(0.7, Math.min(layer.noHigh ? 1.6 : 1.4, 1 + (rpm - 0.62) * (layer.noHigh ? 1.1 : 0.8))), 0.06); set(layer.rates[2], rate(0.9) * layer.hiMul, 0.06);
+        set(layer.rates[0], slow * rate(0.25), 0.06); set(layer.rates[1], slow * Math.max(0.7, Math.min(layer.noHigh ? 1.6 : 1.4, 1 + (rpm - 0.62) * (layer.noHigh ? 1.1 : 0.8))), 0.06); set(layer.rates[2], slow * rate(0.9) * layer.hiMul, 0.06);
         if (layer.fam.pop && prevTh > 0.6 && th < 0.2 && rpm > 0.6 && !airborne) play(layer.fam.pop, 0.7);
       }
       prevTh = th;
       if (ro && ro.ready) { set(ro.g.gain, airborne ? 0 : clamp01(sp * 1.6) * 0.5, 0.1); set(ro.src.playbackRate, 0.8 + sp * 0.5, 0.1); }
       if (!airborne && th > 0.7 && sp < 0.2 && now > wsT) { wsT = now + 3.5; play(SHOTS.wheelspin, 0.6); }
-      const hz = 28 + rpm * 120; // fundamental (firing rate feel)
+      const hz = (28 + rpm * 120) * (0.52 + scale * 0.48); // fundamental (firing rate feel)
       eng.oscs.forEach((o) => set(o.frequency, hz));
       set(eng.sub.frequency, hz * 0.5);
       // idle rumble wobble from slight vol modulation
@@ -221,7 +356,7 @@ export function createAudio() {
 
     setSkid: safe((amount01) => {
       if (!skid) return;
-      const a = clamp01(amount01);
+      const a = clamp01(amount01) * (quiet4x4 ? 0.38 : 1);
       // Hoonicorn: a long slide also plays the limiter-bouncing drift recording (at most once every 4.5 s)
       if (layer && layer.fam.drift && a > 0.6 && ctx.currentTime > (smashT.drift || 0)) { smashT.drift = ctx.currentTime + 4.5; play(layer.fam.drift, 0.35 + a * 0.3); }
       if (sk && sk.ready) { set(sk.g.gain, a * 0.9, 0.05); set(skid.g.gain, 0, 0.05); return; }

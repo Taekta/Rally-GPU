@@ -9,13 +9,11 @@ const NB = (GN - 1) / BLOCK;
 const SHORE_FREE = 62;                     // past this "distance to shore" value the shore waves and surf are zero
 const MIN_DEPTH = 1.5, DEPTH_ERR = 0.12;   // a calm block is at least this deep, and flat to within this (plus 2% of depth)
 
-const depthAt = (k) => Math.max(-20, Hg[k]);
+// A shelf from the nearest headland also extends into the older deep sea.
+const depthAt = (k) => Math.max(-20, Hg[k], -1.5 - 0.042 * Math.max(0, SDg[k]));
 // what the water shader reads as "distance to shore" (open, sheltered water counts as far)
-const SHORE = (() => {
-  const a = new Float32Array(GN * GN);
-  for (let j = 0, k = 0; j < GN; j++) for (let i = 0; i < GN; i++, k++) a[k] = SDg[k] + (200 - SDg[k]) * shelterAt(i, j);
-  return a;
-})();
+// Compute only for shore cells instead of retaining another full world grid.
+const shoreAt = (k, i, j) => SDg[k] + (200 - SDg[k]) * shelterAt(i, j);
 
 // which 16 m blocks are calm open water
 export const CALM = (() => {
@@ -27,7 +25,7 @@ export const CALM = (() => {
     let ok = true;
     for (let b = 0; b <= BLOCK && ok; b++) for (let a = 0; a <= BLOCK; a++) {
       const k = at(a, b), h = depthAt(k);
-      if (h > -MIN_DEPTH || SHORE[k] < SHORE_FREE) { ok = false; break; }
+      if (h > -MIN_DEPTH || (SDg[k] < SHORE_FREE && shoreAt(k, i0 + a, j0 + b) < SHORE_FREE)) { ok = false; break; }
       // the depth the fan would show here (straight between its centre and two corners) against the real one
       const u = a - c, v = b - c;
       const n = v <= -Math.abs(u) ? 0 : u >= Math.abs(v) ? 1 : v >= Math.abs(u) ? 2 : 3;
@@ -50,13 +48,26 @@ const level = (i, j) => {
 
 // One square piece of sea, 'size' cells wide, starting at grid point (i0, j0). null when it is all dry land.
 export function seaPiece(i0, j0, size) {
-  const n = size + 1, idx = [];
+  const n = size + 1, idx = [], distant = [];
   const depth = (a, b) => depthAt((j0 + b) * GN + i0 + a);
   const tri = (p, q, r) => {   // always facing up
     const px = p % n, pz = (p / n) | 0, ax = (q % n) - px, az = ((q / n) | 0) - pz, bx = (r % n) - px, bz = ((r / n) | 0) - pz;
     if (az * bx - ax * bz >= 0) idx.push(p, q, r); else idx.push(p, r, q);
   };
+  // On distant water share the edge of two fully wet fans. Keep every
+  // point against the shore, a tile boundary or a near-detail neighbour.
+  const wet = new Uint8Array((size / BLOCK) ** 2);
+  const blocks = size / BLOCK;
+  for (let j = 0; j < blocks; j++) for (let i = 0; i < blocks; i++) {
+    if (isCalm(i0 / BLOCK + i, j0 / BLOCK + j)) continue;
+    let full = true;
+    for (let b = 0; b <= BLOCK && full; b++) for (let a = 0; a <= BLOCK; a++) {
+      if (depth(i * BLOCK + a, j * BLOCK + b) > 0.6) { full = false; break; }
+    }
+    wet[j * blocks + i] = full ? 1 : 0;
+  }
   for (let b0 = 0; b0 < size; b0 += BLOCK) for (let a0 = 0; a0 < size; a0 += BLOCK) {
+    const first = idx.length;
     const bi = (i0 + a0) / BLOCK, bj = (j0 + b0) / BLOCK;
     if (isCalm(bi, bj)) {
       const mid = (b0 + BLOCK / 2) * n + a0 + BLOCK / 2;
@@ -70,6 +81,7 @@ export function seaPiece(i0, j0, size) {
         if (whole) tri(mid, at(0), at(BLOCK));
         else for (let s = 0; s < BLOCK; s++) tri(mid, at(s), at(s + 1));
       }
+      for (let k = first; k < idx.length; k++) distant.push(idx[k]);
       continue;
     }
     for (let b = b0; b < b0 + BLOCK; b++) for (let a = a0; a < a0 + BLOCK; a++) {
@@ -77,6 +89,20 @@ export function seaPiece(i0, j0, size) {
       const p = b * n + a;
       idx.push(p, p + n, p + 1, p + 1, p + n, p + n + 1);
     }
+    // Only simplify whole wet blocks in the far index. The full outline
+    // stitches to either neighbour. Mixed shore cells keep every triangle.
+    if (idx.length - first === 6 * BLOCK * BLOCK) {
+      const tl = b0 * n + a0, br = tl + BLOCK * (n + 1), mid = (tl + br) / 2;
+      const x = a0 / BLOCK, z = b0 / BLOCK, at = z * blocks + x;
+      const fan = (start, step, join) => {
+        const inc = join && wet[at] ? BLOCK : 1;
+        for (let k = 0; k < BLOCK; k += inc) distant.push(mid, start + k * step, start + (k + inc) * step);
+      };
+      fan(tl, n, x && wet[at - 1]);
+      fan(br - BLOCK, 1, z + 1 < blocks && wet[at + blocks]);
+      fan(br, -n, x + 1 < blocks && wet[at + 1]);
+      fan(tl + BLOCK, -1, z && wet[at - blocks]);
+    } else for (let k = first; k < idx.length; k++) distant.push(idx[k]);
   }
   if (!idx.length) return null;
   // keep only the points that are used
@@ -90,9 +116,10 @@ export function seaPiece(i0, j0, size) {
     const i = i0 + a, j = j0 + b, k = j * GN + i, x = -HALF + i * CELL, z = -HALF + j * CELL;
     pos.set([x, 0, z], v * 3);
     const dx = sAt(i + 1, j) - sAt(i - 1, j), dz = sAt(i, j + 1) - sAt(i, j - 1), l = Math.hypot(dx, dz) || 1;
-    ter.set([depthAt(k), SHORE[k], dx / l, dz / l], v * 4);
+    ter.set([depthAt(k), shoreAt(k, i, j), dx / l, dz / l], v * 4);
     const m = Math.max(Math.abs(x), Math.abs(z));
     ek[v] = level(i, j) ? 0 : 1 - Math.min(1, Math.max(0, (m - (HALF - 40)) / 36));
   }
-  return { pos, ter, ek, idx };
+  for (let k = 0; k < distant.length; k++) distant[k] = slot[distant[k]];
+  return { pos, ter, ek, idx, distant };
 }

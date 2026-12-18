@@ -1,4 +1,4 @@
-// The shape of the coast piece: 1 km x 1 km, sea to the west.
+// The shared 4,096 m square. The original coast and driving routes sit at its centre.
 // A sandy bay, a rocky headland with sea stacks in the north, dunes behind the beach, a creek and
 // a sheltered lagoon in the south, a sand islet in the bay, and a savanna plain with a lookout
 // hill inland. Heights are worked out once on a 2 m grid; the ground and sea meshes, the walker and
@@ -6,10 +6,12 @@
 import * as THREE from 'three/webgpu';
 import { vec2, vec3, smoothstep, mix, time, uniform } from 'three/tsl';
 import { noiseJ, fbmJ, ss, fbmT } from '../noise.js';
-import { buildStage, SAFARI_ROUTE } from './stage.js';
-import { K } from './look.js';
+import { buildStage, SAFARI_ROUTE, MESA_ROUTE, MESA_JUMPS, TIMBER } from './stage.js';
+import { lookVector } from './look.js';
 
-export const HALF = 1024, CELL = 2, GN = 1025;
+import { CORE, outerLand } from './highlands.js';
+
+export const HALF = CORE * 2, CELL = 2, GN = 2 * HALF / CELL + 1;
 export const CLIFF_DETAIL = { minX: -512, minZ: -512, maxX: -128, maxZ: -256, step: 1 };
 
 const smax = (a, b, k) => { const h = Math.max(0, Math.min(1, 0.5 + 0.5 * (a - b) / k)); return b + (a - b) * h + k * h * (1 - h); };
@@ -29,7 +31,7 @@ const HEADLAND = [
 ];
 
 // Independent bases and offset crests create the leaning stacks and the clefts between them.
-const STACKS = [
+export const STACKS = [
   { center: [-475, -397], top: 25, strike: 0.42, edge: [
     [-494, -400], [-484, -418], [-467, -415], [-456, -401], [-467, -385], [-485, -385],
   ] },
@@ -44,7 +46,7 @@ const STACKS = [
   ] },
 ];
 
-function stoneEdge(x, z, shape) {
+export function stoneEdge(x, z, shape) {
   let inside = false;
   let nearest = Infinity;
   for (let i = 0, j = shape.length - 1; i < shape.length; j = i++) {
@@ -59,7 +61,18 @@ function stoneEdge(x, z, shape) {
 }
 
 const CREEK = [[-230, 304], [-118, 292], [-62, 264], [-24, 230], [4, 198]];
-const LAGOON = [8, 190, 58, 40];
+// The lagoon widens gradually from its southwest inlet into an uneven basin with two shallow coves.
+const LAGOON_BANK = [
+  [-68, 268], [-61, 250], [-57, 230], [-44, 221], [-47, 205], [-41, 186],
+  [-23, 163], [-4, 150], [15, 153], [31, 146], [49, 151], [66, 163],
+  [74, 178], [70, 190], [54, 198], [37, 196], [23, 208], [21, 223],
+  [27, 236], [17, 248], [0, 253], [-15, 244], [-31, 243], [-47, 253], [-58, 269],
+];
+const LAGOON = LAGOON_BANK.flatMap(([x, z], i) => {
+  const [nextX, nextZ] = LAGOON_BANK[(i + 1) % LAGOON_BANK.length];
+  const dx = nextX - x, dz = nextZ - z;
+  return [[x + dx * 0.18, z + dz * 0.18], [x + dx * 0.82, z + dz * 0.82]];
+});
 const ISLET = [-178, 112];
 export const HILL = [330, 140];
 // Rally terrain (2026-12-10): a dry sandy riverbed winding down to the bay, a white salt pan in the north-east,
@@ -117,7 +130,7 @@ function rockRamp(d, start, run) {
 
 const out = { h: 0, d: 0, fresh: 0, rock: 0, wadi: 0, pan: 0, pool: 0, thin: 0, lat: 1e3, slat: 1e3 };
 // everything about a spot: height, distance inland, how near the lagoon (fresh), how rocky
-function baseLandJ(x, z) {
+function coastLand(x, z) {
   const d = coastD(x, z);
   let h;
   if (d < 0) {
@@ -134,7 +147,7 @@ function baseLandJ(x, z) {
     h += 13 * Math.exp(-((hr / 105) ** 2));                                                   // lookout hill
   }
   let rock = 0, wadi = 0, pan = 0, pool = 0, poolFresh = 0, thin = 0;
-  if (d > 0) {
+  if (d > 0 && x > -60 && x < 1040 && z > -460 && z < 642) {
     // waterhole: the land eases down to a level bank just above the water, the pool floor is under it; a ring of
     // short green grass round it (fresh), and no tall grass, bushes or trees in the water (pool)
     if (WH_Y !== null && Math.abs(x - WATERHOLE[0]) < 330 && Math.abs(z - WATERHOLE[1]) < 300) {
@@ -158,7 +171,7 @@ function baseLandJ(x, z) {
     h += 6.5 * dome + dome * (noiseJ(x / 6 + 1, z / 6 + 2) - 0.5) * 1.6;
     rock = Math.max(rock, ss(0.35, 0.75, dome) * 0.7);
     // wadi: a dry sandy riverbed 20-26 m wide, 2.4 m below the plain, with gravel bars; shallower towards both ends
-    let dw = wadiDist(x, z);
+    let dw = x < 571 && z < 83 ? wadiDist(x, z) : 1e9;
     if (dw < 40) {
       const t = wadiDist.along, width = 10 + 3 * noiseJ(x / 50, z / 50) + 3 * t;
       dw += (noiseJ(x / 17 + 8, z / 17 - 3) - 0.5) * 6;
@@ -227,30 +240,70 @@ function baseLandJ(x, z) {
   // creek and lagoon: sheltered water behind the dunes, at sea level
   let fresh = 0;
   {
-    let dc = creekDist(x, z);
+    let dc = x > -391 && x < 165 && z > 37 && z < 465 ? creekDist(x, z) : 1e9;
     if (dc < 160) {
       dc += (noiseJ(x / 21 + 8, z / 21) - 0.5) * 9;
       h = h + (Math.min(h, -0.85) - h) * ss(17, 4, dc);
-      const q = Math.hypot((x - LAGOON[0]) / LAGOON[2], (z - LAGOON[1]) / LAGOON[3]) + (noiseJ(x / 34 + 3, z / 34 + 9) - 0.5) * 0.45;
-      h = h + (Math.min(h, -1.5 + q * q * 0.9) - h) * ss(1.3, 0.62, q);
-      fresh = Math.max(ss(60, 12, dc), ss(2.3, 1.1, q)) * ss(-5, 25, d);
+      fresh = ss(60, 12, dc);
+      if (x > -132 && x < 140 && z > 83 && z < 335) {
+        const ripple = (noiseJ(x / 24 + 3, z / 24 + 9) - 0.5) * 7
+          + (noiseJ(x / 7 - 4, z / 7 + 6) - 0.5) * 2.2;
+        const bank = stoneEdge(x, z, LAGOON) + ripple;
+        // Let the creek mouth merge into the basin. Its course at the rally ford is unchanged.
+        const inside = smax(bank, 8 - dc, 9);
+        const bed = -0.11 - 1.25 * ss(0, 22, inside);
+        h += (Math.min(h, bed) - h) * ss(-16, 0, bank + (inside - bank) * ss(-20, -3, bank));
+        fresh = Math.max(fresh, ss(-62, -8, bank));
+      }
+      fresh *= ss(-5, 25, d);
     }
   }
   out.h = h; out.d = d; out.fresh = Math.max(fresh, poolFresh); out.rock = rock; out.wadi = wadi; out.pan = pan; out.pool = pool; out.thin = thin; out.lat = 1e3; out.slat = 1e3;
   return out;
 }
+// Preserve every original sample, including the terrain just outside the two loops.
+// The 128 m collar blends elevation and coast distance in the same coordinates.
+const outer = {};
+function baseLandJ(x, z) {
+  const edge = Math.max(Math.abs(x), Math.abs(z)) - CORE;
+  if (edge <= 0) return coastLand(x, z);
+  outerLand(x, z, outer);
+  if (edge >= 128) return outer;
+  const t = ss(0, 128, edge), old = coastLand(x, z);
+  outer.h = old.h + (outer.h - old.h) * t;
+  outer.d = old.d + (outer.d - old.d) * t;
+  outer.fresh *= t; outer.rock *= t; outer.pan *= t; outer.wadi *= t; outer.thin *= t;
+  return outer;
+}
 WH_Y = baseLandJ(WATERHOLE[0], WATERHOLE[1]).h - 0.5;
 // the rally stage, laid over the land above; landJ is the land with the road cut in
-export const STAGE = buildStage(baseLandJ, creekDist, HALF);
+// The mesa trail has its own small lookup grid outside the main square.
+export const STAGE = buildStage(baseLandJ, creekDist, CORE);
 // the Safari bush track: not cut into the land, only painted (ground.js) and kept clear of grass, trees and rocks
-export const SAFARI = buildStage(baseLandJ, creekDist, HALF, SAFARI_ROUTE, []);
+export const SAFARI = buildStage(baseLandJ, creekDist, CORE, SAFARI_ROUTE, []);
+export const MESA = buildStage(baseLandJ, () => 1000, 288, MESA_ROUTE, MESA_JUMPS, { x: 650, z: -1300 });
+export const JUMP_SPOTS = [...STAGE.jumps, TIMBER, ...MESA.jumps];
+const mesaArea = (x, z) => z < -1040 && z > -1565 && x > 510 && x < 782;
+// The split and rejoin are only cosmetic for lap counting. Keep STAGE.trackAt on the main line.
+export function roadAt(x, z) {
+  if (mesaArea(x, z)) return MESA.trackAt(x, z);
+  const t = STAGE.trackAt(x, z);
+  if (x > 960 && z < 110 && z > -141 && t.i >= 0) {
+    const branch = ss(110, 56, z) * ss(-141, -70, z);
+    const lat = t.lat * (1 - branch) + (TIMBER.x - x) * branch;
+    if (Math.abs(lat) < t.dist) { t.dist = Math.abs(lat); t.lat = lat; }
+  }
+  return t;
+}
 export function landJ(x, z) {
   const o = baseLandJ(x, z);
-  o.slat = SAFARI.trackAt(x, z).dist;   // metres to the Safari track (1000 = far)
-  const t = STAGE.trackAt(x, z);
+  if (o === outer) {
+    if (!mesaArea(x, z)) return o;
+  } else o.slat = SAFARI.trackAt(x, z).dist;
+  const t = roadAt(x, z);
   if (t.i >= 0) {
     o.lat = t.dist;
-    o.h = STAGE.carve(o.h, x, z);
+    o.h = (o === outer ? MESA : STAGE).carve(o.h, x, z, t);
     const off = ss(STAGE_CLEAR, STAGE_CLEAR - 4, t.dist);
     o.rock *= 1 - off;
   }
@@ -260,11 +313,14 @@ const STAGE_CLEAR = 9;
 
 // ---------- the 2 m grid ----------
 const N2 = GN * GN;
-export const Hg = new Float32Array(N2), Dg = new Float32Array(N2), Fg = new Float32Array(N2), Rg = new Float32Array(N2);
-export const Tg = new Float32Array(N2), Wg = new Float32Array(N2), Pg = new Float32Array(N2);   // road distance, wadi, salt pan
+export const Hg = new Float32Array(N2), Dg = new Float32Array(N2), Rg = new Float32Array(N2), Tg = new Float32Array(N2);
+// Store coverage as bytes. Keep heights, road distances and cliff samples at full precision.
+export const Fg = new Uint8ClampedArray(N2), Wg = new Uint8ClampedArray(N2), Pg = new Uint8ClampedArray(N2);
+const thinGrid = new Uint8ClampedArray(N2);
 for (let j = 0, k = 0; j < GN; j++) for (let i = 0; i < GN; i++, k++) {
   const o = landJ(-HALF + i * CELL, -HALF + j * CELL);
-  Hg[k] = o.h; Dg[k] = o.d; Fg[k] = o.fresh; Rg[k] = o.rock; Tg[k] = Math.min(o.lat, 60); Wg[k] = o.wadi; Pg[k] = o.pan;
+  Hg[k] = o.h; Dg[k] = o.d; Rg[k] = o.rock; Tg[k] = Math.min(o.lat, 60);
+  Fg[k] = o.fresh * 255; Wg[k] = o.wadi * 255; Pg[k] = o.pan * 255; thinGrid[k] = o.thin * 255;
 }
 // distance to the waterline: + in the water (metres to land), - on land (metres to water)
 export const SDg = (() => {
@@ -283,9 +339,8 @@ export const SDg = (() => {
     if (i < GN - 1) a[k] = Math.min(a[k], a[k + 1] + A);
     if (j < GN - 1) { a[k] = Math.min(a[k], a[k + GN] + A); if (i < GN - 1) a[k] = Math.min(a[k], a[k + GN + 1] + B); if (i > 0) a[k] = Math.min(a[k], a[k + GN - 1] + B); }
   }
-  const sd = new Float32Array(N2);
-  for (let k = 0; k < N2; k++) sd[k] = Hg[k] < 0 ? a[k] : -a[k];
-  return sd;
+  for (let k = 0; k < N2; k++) if (Hg[k] >= 0) a[k] = -a[k];
+  return a;
 })();
 // no shore waves in sheltered water (creek, lagoon) or at the edge of the detailed square
 export function shelterAt(i, j) {
@@ -298,6 +353,18 @@ export const sampleGroundGrid = (arr, x, z) => {
   const fx = (x + HALF) / CELL, fz = (z + HALF) / CELL, i = Math.min(GN - 2, Math.floor(fx)), j = Math.min(GN - 2, Math.floor(fz)), u = fx - i, v = fz - j, k = j * GN + i;
   return (arr[k] * (1 - u) + arr[k + 1] * u) * (1 - v) + (arr[k + GN] * (1 - u) + arr[k + GN + 1] * u) * v;
 };
+// Reuse the baked surface for millions of grass samples in the outer area.
+const cover = { lat: 1000, slat: 1000, pool: 0 };
+export function groundCover(x, z) {
+  if (Math.max(Math.abs(x), Math.abs(z)) <= CORE || !inside(x, z)) return landJ(x, z);
+  cover.lat = mesaArea(x, z) ? sampleGroundGrid(Tg, x, z) : 1000;
+  cover.fresh = sampleGroundGrid(Fg, x, z) / 255;
+  cover.rock = sampleGroundGrid(Rg, x, z);
+  cover.wadi = sampleGroundGrid(Wg, x, z) / 255;
+  cover.pan = sampleGroundGrid(Pg, x, z) / 255;
+  cover.thin = sampleGroundGrid(thinGrid, x, z) / 255;
+  return cover;
+}
 const inside = (x, z) => x >= -HALF && x <= HALF && z >= -HALF && z <= HALF;
 const { minX: cliffX, minZ: cliffZ, maxX, maxZ, step: cliffStep } = CLIFF_DETAIL;
 const cliffCols = (maxX - cliffX) / cliffStep + 1;
@@ -320,8 +387,19 @@ export function heightJ(x, z) {
   }
   return inside(x, z) ? sampleGroundGrid(Hg, x, z) : landJ(x, z).h;
 }
-// where a walker stands: on the ground, or wading with the head above the water
-export function standJ(x, z) { return Math.max(heightJ(x, z), -1.1); }
+// An elevated deck, independent of the 2 m terrain grid. The planks and tyres
+// use precisely the same profile. A rear approach meets a solid retaining face.
+const footZ = TIMBER.z + TIMBER.run;
+const footY = heightJ(TIMBER.x, footZ) + 0.055;
+export function onDeck(x, z) {
+  return z >= TIMBER.z && z <= footZ && Math.abs(x - TIMBER.x) <= TIMBER.half;
+}
+export function deckY(z) {
+  return footY + TIMBER.h * (Math.max(0, footZ - z) / TIMBER.run) ** 1.75;
+}
+export function driveY(x, z) { return onDeck(x, z) ? deckY(z) : heightJ(x, z); }
+// Walk on the road or deck, or wade with the head above the water.
+export function standJ(x, z) { return Math.max(driveY(x, z), -1.1); }
 export function slopeJ(x, z) { return Math.hypot(heightJ(x + 2, z) - heightJ(x - 2, z), heightJ(x, z + 2) - heightJ(x, z - 2)) / 4; }
 
 // Start on a low dune that frames the palms, bay and headland.
@@ -333,4 +411,4 @@ export const WIND = new THREE.Vector2(4.5, 1.8);
 export const cloudsOn = uniform(1);
 // Broad breaks in the cloud cover move across the stage using the same three noise octaves.
 export const cloudShadowT = (p) => smoothstep(0.43, 0.65, fbmT(p.sub(vec2(WIND.x, WIND.y).mul(time)).div(460), 3)).mul(cloudsOn);
-export const sunTint = (p) => mix(vec3(...K([1.10, 1.02, 0.88], [1.05, 1.02, 0.95])), vec3(...K([0.66, 0.72, 0.84], [0.74, 0.79, 0.90])), cloudShadowT(p));
+export const sunTint = (p) => mix(lookVector([1.10, 1.02, 0.88], [1.05, 1.02, 0.95], [1.02, 0.82, 0.76]), lookVector([0.66, 0.72, 0.84], [0.74, 0.79, 0.90], [0.73, 0.67, 0.81]), cloudShadowT(p));
